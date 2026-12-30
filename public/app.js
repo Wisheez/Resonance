@@ -182,14 +182,9 @@ function switchTaskProject(next,{carry=false,draft=''}={}){
   if(draft){field.value=draft.slice(0,4500);memory.checked=false}
   Session.remember(field)
 }
-function selectProject(path,draft='',replace=false){
+function selectProject(path,draft=''){
   Research.close()
   if(!path)return
-  const dest=Projects.keyOf(path)
-  const existing=dest===Projects.keyOf(project?.cwd)?$('goal').value:
-    (taskDrafts.get(dest)||Session.readDraft('new-task:'+dest))?.text||''
-  if(draft&&!replace&&existing.trim()&&existing!==draft)
-    return modal('替换未发送的任务草稿？','<p>已有任务内容尚未发送。取消会保留原草稿。</p><p class="pathname">'+esc(path)+'</p><p>'+esc(draft.slice(0,260))+'</p>',()=>selectProject(path,draft,true),'替换草稿')
   if(!draft&&(task||Room.visible()))home()
   pendingTaskDraft=draft
   pendingProject=true
@@ -397,11 +392,24 @@ function receive({data:m}){
     pendingProject=false
     const incoming=pendingTaskDraft
     pendingTaskDraft=''
-    switchTaskProject(m,{carry:true,draft:incoming})
-    if(incoming&&(task||Room.visible()))home()
-    else refreshHome()
-    if(showStart){showStart=false;toast('项目已选好。核对后点击「开始讨论」。')}
-    if(!task&&!Room.visible())$('goal').focus()
+    // Resolve short names and aliases before checking for a conflicting draft.
+    const dest=Projects.keyOf(m.cwd)
+    const previous=()=>dest===Projects.keyOf(project?.cwd)?$('goal').value:
+      (taskDrafts.get(dest)||Session.readDraft('new-task:'+dest))?.text||''
+    const existing=previous()
+    const apply=()=>{
+      if(requested!==m.request||pendingProject||previous()!==existing)return toast('项目或草稿已变化，请重新核对。')
+      switchTaskProject(m,{carry:true,draft:incoming})
+      if(incoming&&(task||Room.visible()))home()
+      else refreshHome()
+      if(showStart){showStart=false;toast('项目已选好。核对后点击「开始讨论」。')}
+      if(!task&&!Room.visible())$('goal').focus()
+    }
+    if(incoming&&existing.trim()&&existing!==incoming){
+      refreshHome()
+      return modal('替换未发送的任务草稿？','<p>已有任务内容尚未发送。取消会保留原草稿。</p><p class="pathname">'+esc(m.cwd)+'</p><p>'+esc(incoming.slice(0,260))+'</p>',apply,'替换草稿')
+    }
+    apply()
   }
   if(m.type==='matches'&&m.text===$('search').value){matches=m.ids;history()}
   if(m.type==='task'){

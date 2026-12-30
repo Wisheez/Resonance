@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Ship')][ValidateNotNullOrEmpty()][string]$Message,
     [Parameter(ParameterSetName='Ship')][ValidateSet('patch','minor','major')][string]$Bump='patch',
     [Parameter(ParameterSetName='Ship')][switch]$OfflineBuild,
+    [Parameter(ParameterSetName='Ship')][switch]$RetryUnreleased,
     [Parameter(Mandatory,ParameterSetName='Resume')][switch]$Resume,
     [ValidateRange(1,60)][int]$TimeoutMinutes=35
 )
@@ -46,6 +47,14 @@ function Test-Tree {
 function Read-Public([string]$Resource){
     return Invoke-RestMethod -Uri "$api/$Resource" -Headers @{'User-Agent'='Resonance-Maintainer';Accept='application/vnd.github+json'} -TimeoutSec 25 -MaximumRedirection 0
 }
+function Assert-Unreleased([string]$Version,[string]$Commit){
+    if(Run-Git ls-remote --tags origin "refs/tags/v$Version"){throw 'Release tag already exists. Choose a new version.'}
+    $result=Read-Public "actions/workflows/windows.yml/runs?head_sha=$Commit&branch=main&per_page=8"
+    $failed=$result.workflow_runs | Where-Object {$_.head_sha -ceq $Commit -and $_.event -eq 'push'} | Select-Object -First 1
+    if(!$failed -or $failed.status -ne 'completed' -or $failed.conclusion -ne 'failure'){
+        throw 'Retry requires a failed Windows check on the current, unpublished main commit.'
+    }
+}
 Push-Location -LiteralPath $root
 try{
     Assert-Remote
@@ -68,7 +77,10 @@ try{
         if(!(Run-Git diff --cached --name-only)){throw 'Stage reviewed changes first.'}
         Test-Tree
         $old=[version](((Run-Git show HEAD:package.json) -join [Environment]::NewLine)|ConvertFrom-Json).version
-        if([version]$version -eq $old){
+        if($RetryUnreleased){
+            if([version]$version -ne $old){throw 'Retry must preserve the failed build version.'}
+            Assert-Unreleased $version $local
+        }elseif([version]$version -eq $old){
             $version=switch($Bump){
                 'major'{"$($old.Major+1).0.0"}
                 'minor'{"$($old.Major).$($old.Minor+1).0"}
@@ -83,7 +95,7 @@ try{
             }
             Run-Git add -- package.json package-lock.json
         }
-        if([version]$version -le $old){throw 'A release must increment the previous version.'}
+        if(!$RetryUnreleased -and [version]$version -le $old){throw 'A release must increment the previous version.'}
         Test-Tree
         $tested=Run-Git write-tree
         & "$PSScriptRoot/check.ps1" -Offline:$OfflineBuild
@@ -92,6 +104,7 @@ try{
         if((Run-Git write-tree) -ne $tested -or (Get-Id) -ne $local){throw 'Changes after validation; run checks again.'}
         Run-Git fetch --no-tags origin main
         if((Run-Git rev-parse origin/main) -ne $remote){throw 'Remote advanced during validation. Reconcile before retrying.'}
+        if($RetryUnreleased){Assert-Unreleased $version $local}
         Run-Git commit -m $Message
         $local=Get-Id
         if((Run-Git rev-parse 'HEAD^{tree}') -ne $tested){throw 'Commit differs from tested tree.'}
