@@ -3,6 +3,11 @@
 /.qa/
 /dist/
 /runtime/
+/versions/
+/Resonance.install
+/Resonance.state.json
+/.state-*.tmp
+/*.part
 /node_modules/
 /*.exe
 /*.dll

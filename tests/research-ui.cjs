@@ -41,6 +41,7 @@ const fs=require('node:fs'), path=require('node:path'),os=require('node:os')
        return (a.agent==='agy'?'现有资料能否区分不同沉积环境？建议先按层位核对样本的分布，再确定可比较的井段。':'可以先做一张**资料覆盖表**。逐井标记测井、岩心和地化样品，再看哪些地质问题有独立的验证条件。')
      }})
    await p.exposeFunction('toHost',async m=>{
+     if(m.type==='update.status')return
      if(m.type==='catalog')return push({type:'catalog',request:m.request,models:{agy:['test-agy'],codex:['test-codex']}})
      if(m.type==='pickFolder')return push({type:'folder',path:project,draft:''})
      if(m.type==='pickFiles')return push({type:'pickedFiles',paths:[text]})

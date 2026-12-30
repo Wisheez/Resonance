@@ -62,6 +62,7 @@ for(const k of ['TEMP','TMP','TMPDIR'])process.env[k]=qa
     }
   })
   await p.exposeFunction('toModesDesk',async m=>{
+    if(m.type==='update.status')return
     if(m.type==='pickFolder')return push({type:'folder',path:qa,draft:''})
     await desk.handle(m)
   })

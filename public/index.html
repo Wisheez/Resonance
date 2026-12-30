@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resonance 3.0</title>
+<title>Resonance</title>
 <link rel="icon" href="Resonance.ico?v=mono1">
 <link rel="stylesheet" href="style.css?v=2.0-projects">
 <link rel="stylesheet" href="room.css?v=2.0-projects">
@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="library.css?v=1">
 <link rel="stylesheet" href="modes.css?v=1">
 <link rel="stylesheet" href="research.css?v=3">
+<link rel="stylesheet" href="updates.css?v=1">
 <script defer src="marked.umd.js?v=17"></script>
 <script defer src="rich.js?v=1"></script>
 <script defer src="library.js?v=1"></script>
@@ -21,7 +22,8 @@
 <script defer src="session.js?v=3"></script>
 <script defer src="room.js?v=3.0"></script>
 <script defer src="projects.js?v=3.0"></script>
-<script defer src="app.js?v=3.0"></script>
+<script defer src="updates.js?v=1"></script>
+<script defer src="app.js?v=3.1"></script>
 </head>
 <body>
 <aside id="rail" aria-label="工作区">
@@ -42,6 +44,7 @@
   <div id="monitors"></div>
   <div class="rail-foot">
     <button class="guide" data-action="help"><i data-icon="help"></i>使用指南</button>
+    <button id="aboutUpdates" title="关于与更新" aria-label="关于与更新"></button>
     <button id="theme" class="iconButton" type="button" title="外观设置" aria-label="外观设置" aria-expanded="false" aria-controls="themes"><i data-icon="display"></i></button>
     <div id="themes" role="group" aria-label="选择外观" hidden>
       <button data-theme-value="system"><i data-icon="display"></i>跟随系统<i data-icon="tick"></i></button>

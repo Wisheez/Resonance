@@ -20,11 +20,14 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Resonance")]
 [assembly: AssemblyProduct("Resonance")]
-[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 internal static class Program
 {
-    internal const string Title = "Resonance 3.0";
+    internal static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+    internal static readonly string Title = "Resonance " + Version;
+    internal static bool Smoke;
+    internal static string Restart;
     internal static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     internal static readonly Encoding Utf8 = new UTF8Encoding(false);
     private static readonly SecurityIdentifier User = WindowsIdentity.GetCurrent().User;
@@ -39,6 +42,7 @@ internal static class Program
     static void Main(string[] args)
     {
         SetProcessDpiAwarenessContext(new IntPtr(-4)); // Per-monitor v2
+        System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.SystemDefault;
         SetCurrentProcessExplicitAppUserModelID("Resonance.Desktop");
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -48,10 +52,12 @@ internal static class Program
             // touch its database. Its profile is generated under this build's .qa.
             if (args.Length == 1 && args[0] == "--smoke-test")
             {
+                Smoke = true;
                 var dir = new DirectoryInfo(Environment.GetEnvironmentVariable("LOCALAPPDATA") ?? "");
+                var store = UpdateStore.ForHost(Root, Version);
                 Guid testId;
                 if (dir.Parent == null || !dir.Exists ||
-                    !String.Equals(dir.Parent.FullName, Path.Combine(Root, ".qa"), StringComparison.OrdinalIgnoreCase) ||
+                    !String.Equals(dir.Parent.FullName, Path.Combine(store == null ? Root : store.Root, ".qa"), StringComparison.OrdinalIgnoreCase) ||
                     !dir.Name.StartsWith("desktop-", StringComparison.Ordinal) ||
                     !Guid.TryParseExact(dir.Name.Substring(8), "N", out testId) ||
                     !String.Equals(Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER"),
@@ -91,6 +97,8 @@ internal static class Program
                 }
                 mutex.ReleaseMutex();
             }
+            if (Restart != null)
+                Process.Start(new ProcessStartInfo(Restart) { WorkingDirectory = Path.GetDirectoryName(Restart), UseShellExecute = false });
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
@@ -240,11 +248,12 @@ internal static class DesktopBridge
 internal sealed class DeskForm : Form
 {
     const string Origin = "https://duo.local/";
-    const string Home = Origin + "index.html?v=3.0";
+    static readonly string Home = Origin + "index.html?v=" + Program.Version;
     readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = DesktopBridge.MaxMessageChars };
     readonly SemaphoreSlim writes = new SemaphoreSlim(1, 1);
     readonly ChildJob job = new ChildJob();
+    readonly UpdateController updates;
     Process engine;
     StreamWriter input;
     string pending, pendingDraft;
@@ -254,6 +263,11 @@ internal sealed class DeskForm : Form
 
     internal DeskForm(string folder, string draft)
     {
+        updates = new UpdateController(Post, () => busy || picking || quitting || failed, path => {
+            if (busy || quitting || picking) return;
+            Program.Restart = path;
+            Close();
+        });
         Text = Program.Title;
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         pending = folder;
@@ -300,6 +314,7 @@ internal sealed class DeskForm : Form
         if (disposing)
         {
             quitting = true;
+            updates.Dispose();
             job.Dispose();
             if (engine != null) engine.Dispose();
         }
@@ -383,6 +398,10 @@ internal sealed class DeskForm : Form
                 return;
             }
             string kind = msg["type"] as string;
+            if (kind != null && kind.StartsWith("update.",StringComparison.Ordinal)) {
+                if (ready && !quitting) updates.Handle(kind,msg);
+                return;
+            }
             if (kind == "pickFolder" || kind == "pickFiles" || kind == "export" || kind == "exportWord")
             {
                 if (!picking)

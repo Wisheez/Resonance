@@ -6,6 +6,11 @@ $ProgressPreference='SilentlyContinue'
 if (-not [Environment]::Is64BitOperatingSystem -or [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Build on 64-bit Windows.' }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root=$PSScriptRoot
+$version=(Get-Content -LiteralPath (Join-Path $root 'package.json') -Encoding UTF8 -Raw | ConvertFrom-Json).version
+if ($version -cnotmatch '\A(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}\z' -or
+    @($version.Split('.') | Where-Object {[int]$_ -gt 65534}).Count) {throw 'Expected a stable numeric package version.'}
+$lock=Get-Content -LiteralPath (Join-Path $root 'package-lock.json') -Encoding UTF8 -Raw | ConvertFrom-Json -AsHashtable
+if ($version -cne $lock.version -or $version -cne $lock.packages[''].version) {throw 'Keep package.json and package-lock.json versions in sync.'}
 $cache=Join-Path $root '.build'
 [void](New-Item -ItemType Directory -Path $cache -Force)
 $payload=[System.Collections.Generic.List[string]]::new()
@@ -74,12 +79,17 @@ if ($LASTEXITCODE) {throw 'Embedded document runtime check failed.'}
 if ($LASTEXITCODE) {throw 'Bundled Node check failed.'}
 
 $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$encoding=[Text.UTF8Encoding]::new($false)
+$stamp=Join-Path $cache 'Version.cs'
+[IO.File]::WriteAllText($stamp,('[assembly: System.Reflection.AssemblyVersion("'+$version+'.0")]'),$encoding)
+$launcher=Join-Path $cache 'Resonance.exe'
 $options=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll',
-    '/reference:System.IO.Compression.dll',
-    "/reference:$root\Microsoft.Web.WebView2.Core.dll","/reference:$root\Microsoft.Web.WebView2.WinForms.dll",
-    "/out:$root\Resonance.exe","/win32icon:$root\public\Resonance.ico")
-& $csc @options "$root\Host.cs"
+    '/reference:System.IO.Compression.dll','/reference:System.Net.Http.dll',
+    "/win32icon:$root\public\Resonance.ico")
+& $csc @options "/out:$launcher" "$root\Launcher.cs" "$root\UpdateStore.cs" $stamp
+if ($LASTEXITCODE) {throw 'Failed to compile the portable launcher.'}
+& $csc @options "/reference:$root\Microsoft.Web.WebView2.Core.dll" "/reference:$root\Microsoft.Web.WebView2.WinForms.dll" "/out:$root\Resonance.exe" "$root\Host.cs" "$root\UpdateStore.cs" "$root\UpdateController.cs" "$root\ReleaseClient.cs" $stamp
 if ($LASTEXITCODE) {throw 'Failed to compile the Windows host.'}
 Write-Host "Built $root\Resonance.exe"
 if (!$Package) {return}
@@ -91,19 +101,30 @@ foreach ($f in @('Resonance.exe','LICENSE','README.md','README.en.md','THIRD_PAR
     'references.mjs','repo.mjs','rooms.mjs','workflow.mjs')) { $payload.Add($f) }
 foreach ($f in @('agy.svg','app.js','codex.svg','index.html','library.css','library.js','marked-LICENSE.md',
     'marked.umd.js','modes.css','modes.js','orbit.svg','projects.css','projects.js','research.css','research.js',
-    'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css')) { $payload.Add("public\$f") }
+    'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css','updates.css','updates.js')) { $payload.Add("public\$f") }
 foreach ($f in 'overview.png','context.png','modes.png') { $payload.Add("docs\$f") }
 $dist=Join-Path $root 'dist'
 [void](New-Item -ItemType Directory -Path $dist -Force)
-$file=Join-Path $dist 'Resonance-3.0.0-win-x64.zip'
+$file=Join-Path $dist "Resonance-$version-win-x64.zip"
+$prefix="Resonance/versions/$version/"
+$marker=Join-Path $cache 'Resonance.install'
+[IO.File]::WriteAllText($marker,$version,$encoding)
+$manifest=Join-Path $cache 'files.sha256'
+$lines=[System.Collections.Generic.List[string]]::new()
 $tmpZip=Join-Path $cache ([guid]::NewGuid().ToString('N')+'.zip')
 $zip=[IO.Compression.ZipFile]::Open($tmpZip,[IO.Compression.ZipArchiveMode]::Create)
 try {
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$launcher,'Resonance/Resonance.exe')
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$marker,'Resonance/Resonance.install')
     foreach ($f in ($payload|Sort-Object -Unique)) {
         $item=Get-Item -LiteralPath (Join-Path $root $f)
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {throw "Unexpected link $f"}
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$item.FullName,('Resonance/'+$f.Replace('\','/')),[IO.Compression.CompressionLevel]::Optimal)
+        $rel=$f.Replace('\','/')
+        $lines.Add((Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant()+'  '+$rel)
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$item.FullName,($prefix+$rel),[IO.Compression.CompressionLevel]::Optimal)
     }
+    [IO.File]::WriteAllLines($manifest,$lines.ToArray(),$encoding)
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,$manifest,($prefix+'files.sha256'))
 } finally { $zip.Dispose() }
 [IO.File]::Copy($tmpZip,$file,$true)
 $sum=(Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant()

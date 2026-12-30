@@ -80,7 +80,7 @@ function discussion(row){
     const checkMessages=async()=>{
       const types=(await posts()).map(m=>m.type)
       assert.ok(types.includes('ready'))
-      const allowed=['ready','checkClients','open','pickFolder','inspect','pickFiles','search']
+      const allowed=['ready','update.status','checkClients','open','pickFolder','inspect','pickFiles','search']
       assert.deepEqual(types.filter(type=>!allowed.includes(type)),[],'Browsing and creating drafts must not start an agent')
     }
     const boot=async tasks=>{

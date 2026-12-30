@@ -15,6 +15,18 @@ npm run test:ui
 
 The seven headless UI suites use Playwright with an installed Edge. To use a different installation, set `RESONANCE_EDGE` to the absolute path of its `msedge.exe`. The desktop smoke test uses a temporary WebView profile and SQLite databases. The regular suites use mock clients. **Do not run live-smoke.mjs in CI**. That opt-in script contacts actual model services and can consume account quota.
 
+## Maintaining an upstream release
+
+The development checkout and the running application must be separate directories. Do not add credentials to Git configuration or the working tree. The maintainer can optionally point the checkout at a previously extracted release using `git config --local resonance.installRoot "C:\Apps\Resonance"`. This local setting is never committed. It must contain the **top-level** launcher and `Resonance.install`, not a source checkout.
+
+1. On upstream main run `./tools/ship.ps1 -SyncOnly` before editing. It fetches and fast-forwards only. Divergence requires manual reconciliation.
+2. Edit, review and stage the intended files by name. Review `git diff --cached`, including screenshots. For an independent test pass use `./tools/check.ps1`. The offline flag requires a complete dependency cache and restored test dependencies.
+3. Run `./tools/ship.ps1 -Message "Describe the change"`. It advances the patch number unless a new version was already prepared. Add `-Bump minor` or `-Bump major` for larger changes. The script checks for unexpected local changes, runs tests, validates the package and pushes the tested commit. It never force-pushes.
+4. The read-only Windows job runs tests before packaging. A separate job with repository write permission publishes an upstream stable release only if the version is new, assets verify and main still points to the tested commit. Pull requests and forks cannot publish. Rerunning a completed release never overwrites a tag. Inspect any conflicting draft before retrying.
+5. The local script waits for that commit's public tag. With an installation configured and automatic updates enabled it stages the verified **published** package for the next start. Use `./tools/ship.ps1 -Resume` after a network interruption while monitoring a successful push.
+
+The launcher stays at the installation root and versions live under `versions/<x.y.z>`. The root marker records the original version. An atomic state file tracks the active, pending and previous versions. A new host must complete the app/engine handshake to become active. A failed trial reverts to the last working version and disables automatic updates. Rollback never rewrites user databases. Keep future schema changes backward compatible. Changes to the launcher protocol itself may require a fresh extraction.
+
 ## Architecture
 
 - `Host.cs` hosts WebView2, native file pickers and the process bridge. `engine.mjs` handles line-delimited messages using the bundled Node runtime.

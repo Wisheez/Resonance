@@ -1,4 +1,5 @@
 name: Windows checks
+
 on:
   push:
     branches: [main]
@@ -9,10 +10,20 @@ on:
 permissions:
   contents: read
 
+# Keep trusted main runs in order and let unrelated PRs run independently.
+# A running upload is never interrupted by a newer commit.
+concurrency:
+  group: resonance-windows-${{ github.repository == 'Wisheez/Resonance' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 20
+    timeout-minutes: 30
+    outputs:
+      bundle: ${{ steps.verify.outputs.bundle }}
+      zip_sha: ${{ steps.verify.outputs.zip_sha }}
+      sidecar_sha: ${{ steps.verify.outputs.sidecar_sha }}
     defaults:
       run:
         shell: pwsh
@@ -24,12 +35,70 @@ jobs:
         with:
           node-version: '24.16.0'
       - name: Restore pinned runtime files and compile
-        run: ./build.ps1 -Package
+        run: ./build.ps1
       - name: Install test dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run offline unit tests
         run: npm test
       - name: Check desktop bridge
         run: ./tests/host.test.ps1
+      - name: Check update safeguards
+        run: ./tests/update.test.ps1
+      - name: Check the release client offline
+        shell: powershell
+        run: ./tests/release-client.test.ps1
       - name: Exercise user interface with mock clients
         run: npm run test:ui
+      - name: Package only after all tests pass
+        run: ./build.ps1 -Package -Offline
+      - name: Validate package and SHA-256 sidecar
+        id: verify
+        run: ./tools/publish-github.ps1
+      - name: Transfer the verified files to the publisher
+        if: >-
+          github.repository == 'Wisheez/Resonance' && !github.event.repository.fork &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.verify.outputs.bundle }}
+          path: |
+            dist/${{ steps.verify.outputs.filename }}
+            dist/${{ steps.verify.outputs.filename }}.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: windows
+    if: >-
+      success() && github.repository == 'Wisheez/Resonance' && !github.event.repository.fork &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - name: Check out only the trusted publisher and release metadata
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /tools/publish-github.ps1
+            /package.json
+            /docs/releases/
+      - name: Fetch the build produced by this workflow
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows.outputs.bundle }}
+          path: dist
+      - name: Verify assets, stage a draft and publish the new version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_ZIP_SHA256: ${{ needs.windows.outputs.zip_sha }}
+          EXPECTED_SIDECAR_SHA256: ${{ needs.windows.outputs.sidecar_sha }}
+        run: ./tools/publish-github.ps1 -Publish

@@ -7,6 +7,13 @@ $root=Split-Path $PSScriptRoot -Parent
 if ($AppDir) { $root=(Resolve-Path -LiteralPath $AppDir).Path }
 $exe=Join-Path $root 'Resonance.exe'
 $node=Join-Path $root 'runtime\node.exe'
+if(Test-Path -LiteralPath (Join-Path $root 'Resonance.install')){
+  $version=([IO.File]::ReadAllText((Join-Path $root 'Resonance.install'))).Trim()
+  if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Invalid package version'}
+  $versionDir=Join-Path $root "versions\$version"
+  $exe=Join-Path $versionDir 'Resonance.exe'
+  $node=Join-Path $versionDir 'runtime\node.exe'
+}
 $profileRoot=Join-Path $root ('.qa\desktop-'+[guid]::NewGuid().ToString('N'))
 $store=Join-Path $profileRoot 'DuoDesk'
 [void](New-Item -ItemType Directory -Path $store)

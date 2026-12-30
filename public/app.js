@@ -335,6 +335,7 @@ $('goal').addEventListener('keydown',e=>{if(!e.isComposing&&e.ctrlKey&&e.key==='
 $('search').addEventListener('input',()=>{matches=null;history();if($('search').value)send('search',{text:$('search').value})})
 $('feed').addEventListener('scroll',()=>$('bottom').hidden=atBottom())
 function receive({data:m}){
+  if(Updates.receive(m))return
   if(Library.receive(m)||Research.receive(m)||Projects.receive(m))return
   if(Room.receive(m))return
   if(m.type==='folder'&&!initialized){pendingFolder=m;return}
@@ -345,6 +346,7 @@ function receive({data:m}){
     if(!tasks.length&&!pendingFolder)Room.start()
     else home()
     updateClients(m)
+    Updates.init()
     if(pendingFolder){const p=pendingFolder;pendingFolder=null;receive({data:p})}
   }
   if(m.type==='clients')updateClients(m)
