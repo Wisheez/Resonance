@@ -1,0 +1,293 @@
+import {Knowledge,memoryPlan} from './knowledge.mjs'
+import {discussionOptions} from './modes.mjs'
+import {DatabaseSync} from 'node:sqlite'
+import {randomUUID} from 'node:crypto'
+import {mkdirSync} from 'node:fs'
+import path from 'node:path'
+import {redact,validateModel} from './adapters.mjs'
+import {prepareMaterials,currentImages,minutesMarkdown,minutesDocx} from './materials.mjs'
+import {context,people,promptFor,sayable,tags,templateHints} from './discussion.mjs'
+
+const requireThat=(ok,msg)=>{if(!ok)throw new Error(msg)}
+const clean=(v='',max=4500)=>{
+  requireThat(typeof v==='string' && v.length<=max && !v.includes('\0'),'内容过长或格式无效。')
+  return redact(v.trim())
+}
+const uid=()=>randomUUID()
+const roomID=()=>'room:'+uid()
+const entry=(t,who,kind,title,text,props={})=>{
+  const e={id:uid(),at:Date.now(),round:t.round,turn:t.turn,who,kind,title,text,...props}
+  if(props.replaces){
+    // Keep all versions at the original position for branching, prompts and minutes.
+    const old=find(t,props.replaces)
+    old.superseded=true
+    t.entries.splice(t.entries.indexOf(old)+1,0,e)
+  }else t.entries.push(e)
+  return e
+}
+function models(o={}){return {agy:validateModel(o.agy),codex:validateModel(o.codex)}}
+const order=['agy','codex']
+function targetOf(m,text,defaultTarget='both'){
+  const mention=text.match(/^\s*[@＠](Codex|Antigravity|双方)(?=\s|[，,:：]|$)/i)?.[1]?.toLowerCase()
+  const target=({codex:'codex',antigravity:'agy','双方':'both'})[mention]||m.target||defaultTarget
+  requireThat(target==='both'||order.includes(target),'请选择发言人。')
+  return target
+}
+function find(t,id){
+  const e=t.entries.find(e=>e.id===id&&sayable(e))
+  requireThat(e,'未找到原消息。')
+  return e
+}
+
+export class Rooms{
+  constructor(host,file,directory){
+    this.host=host
+    this.directory=directory
+    this.root=path.dirname(file)
+    this.db=new DatabaseSync(file===':memory:'?file:file+'.rooms.sqlite')
+    this.knowledge=new Knowledge(this.db)
+    this.db.exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, updated INTEGER NOT NULL,data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, folder TEXT NOT NULL, created INTEGER NOT NULL, text TEXT NOT NULL);')
+    for(const {data} of this.db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.state')='speaking'").all()){
+      const t=JSON.parse(data)
+      for(const c of t.calls) if(c.status==='active') c.status='interrupted'
+      // The last completed answer can reach disk just before run() settles.
+      if(t.job?.pending?.length===0){
+        t.state='listening';t.job=null
+      }else{
+        t.state='halted'
+        entry(t,'system','warning','上次讨论中断','未自动重启。可重试尚未完成的发言。')
+      }
+      this.persist(t)
+    }
+  }
+  list(){
+    return this.db.prepare("SELECT id,updated,'room' mode,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.project') project,json_extract(data,'$.standalone') standalone FROM rooms ORDER BY updated DESC,rowid DESC").all()
+  }
+  search(q){
+    return this.db.prepare("SELECT DISTINCT r.id FROM rooms r,json_each(r.data,'$.entries') e WHERE instr(lower(json_extract(e.value,'$.text')),?) OR instr(lower(json_extract(r.data,'$.project')),?) OR instr(lower(json_extract(r.data,'$.cwd')),?) OR instr(lower(json_extract(r.data,'$.title')),?)").all(q,q,q,q).map(r=>r.id)
+  }
+  read(id){
+    requireThat(typeof id==='string','讨论编号无效。')
+    const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id)
+    requireThat(row,'未找到该讨论。')
+    return JSON.parse(row.data)
+  }
+  memories(t){
+    return this.knowledge.list(t.cwd)
+  }
+  persist(t){
+    t.rev++; t.updated=Date.now()
+    this.db.prepare('INSERT OR REPLACE INTO rooms VALUES (?,?,?)').run(t.id,t.updated,JSON.stringify(t))
+  }
+  notify(t,select=false){
+    const view=this.knowledge.view(t.cwd,t.memoryEnabled!==false)
+    if(t.memoryEnabled===false)view.newRoomPlan=memoryPlan(view.memories).info
+    this.host.notify({...t,...view},select)
+  }
+  save(t,select=false){this.persist(t);this.notify(t,select)}
+  ensure(cwd){requireThat(this.directory(cwd)===cwd,'原项目路径已更改，请重新选择项目。')}
+  newRoom(m){
+    const goal=clean(m.text), template=m.template||'科研学术讨论'
+    requireThat(goal,'请写下想讨论的问题。')
+    requireThat(typeof template==='string' && Object.hasOwn(templateHints,template),'请选择有效的讨论模板。')
+    const id=roomID()
+    let folder=m.path
+    if(m.standalone===true){
+      folder=path.resolve(this.root,'spaces',id.slice(5))
+      mkdirSync(folder,{recursive:true})
+    }
+    const cwd=this.directory(folder)
+    return {id,mode:'room',cwd,goal,standalone:m.standalone===true,project:clean(m.project,100)||(m.standalone?'独立讨论':path.basename(cwd)),
+      template,title:clean(m.title,100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,turn:1,entries:[],calls:[],
+      state:'listening',models:models(m.models),memoryEnabled:m.memoryEnabled!==false,created:Date.now()}
+  }
+  async handle(m){
+    const create=m.type==='room.create'
+    let t=create?this.newRoom(m):this.read(m.id)
+    if(!create)requireThat(t.rev===m.rev,'讨论已更新，请按最新内容操作。')
+    if(m.type==='room.export'){
+      const docx=m.format==='docx'
+      return this.host.send(docx?{type:'roomFile',base64:minutesDocx(t).toString('base64')}:{type:'roomFile',text:minutesMarkdown(t)})
+    }
+    if(m.type==='room.mark'){
+      const e=find(t,m.entry)
+      if(Object.hasOwn(m,'tag')){
+        requireThat(m.tag===''||tags.includes(m.tag),'无效标注。')
+        e.tag=m.tag
+      }
+      if(typeof m.star==='boolean')e.star=m.star
+      return this.save(t)
+    }
+    if(m.type==='room.memory'){
+      this.knowledge.write(t.cwd,m,t)
+      return this.save(t)
+    }
+    if(m.type==='room.settings'){
+      if(typeof m.memoryEnabled==='boolean')t.memoryEnabled=m.memoryEnabled
+      t.models=models(m.models||t.models)
+      t.title=clean(m.title??t.title,100)||t.title
+      t.project=clean(m.project??t.project,100)||t.project
+      return this.save(t)
+    }
+    if(t.state==='halted')requireThat(['room.branch','room.finish','room.retry','room.discard'].includes(m.type),
+      '仍有未完成的发言，请先重试或确认放弃，也可以从已有消息发起分支。')
+    if(m.type==='room.handoff'){
+      this.ensure(t.cwd)
+      requireThat(!t.standalone,'独立讨论未关联项目，请新建任务并选择目标目录。')
+      const body='议题 · '+t.title+'\n原始问题\n'+t.goal.slice(0,1050)+'\n\n讨论摘录（只作参考，未批准执行）\n'+context(t.entries,2920)
+      return this.host.send({type:'handoff',path:t.cwd,draft:body.slice(0,4450)})
+    }
+    if(m.type==='room.link'){
+      requireThat(t.standalone&&m.confirmed===true,'仅在明确确认后才能将独立讨论引入项目。')
+      requireThat(this.directory(m.path)===m.path&&m.path!==t.cwd,'请重新选择目标项目。')
+      const linked=this.newRoom({path:m.path,text:t.goal,template:t.template,title:('接续 · '+t.title).slice(0,100)})
+      linked.entries=t.entries.filter(e=>sayable(e)).map(({files,...e})=>e)
+      linked.parent=t.id
+      linked.round=t.round
+      linked.turn=t.turn
+      linked.openingMemoryIds=[]
+      entry(linked,'system','warning','已在项目内建立副本','保留了原来的公开发言。没有复制原目录的记忆、附件、调用用量或授权。下一次发言将使用当前项目的资料和记忆。')
+      return this.save(linked,true)
+    }
+    if(m.type==='room.branch'){
+      const point=find(t,m.entry)
+      const entries=t.entries.slice(0,t.entries.indexOf(point)+1)
+      for(const e of entries)if(e.superseded&&!entries.some(h=>h.replaces===e.id))delete e.superseded
+      const b={...t,id:roomID(),parent:t.id,created:Date.now(),rev:0,round:point.round,turn:point.turn||point.round,
+        title:clean(m.title,100)||('分支 · '+t.title).slice(0,100),entries,state:'listening',calls:[],job:null}
+      return this.save(b,true)
+    }
+    requireThat(t.state!=='archived','本次讨论已结束，可从任意消息发起分支。')
+    if(m.type==='room.finish'){
+      t.state='archived';t.job=null
+      return this.save(t)
+    }
+    if(m.type==='room.discard'){
+      requireThat(t.state==='halted','当前没有需要放弃的发言。')
+      requireThat(m.confirmed===true,'请确认放弃未完成的发言。')
+      t.state='listening';t.job=null
+      entry(t,'system','warning','已放弃未完成的发言','主持人已确认放弃。已完成的答复仍保留，等待下一次发言。')
+      return this.save(t)
+    }
+    this.ensure(t.cwd)
+    if(m.type==='room.retry'){
+      requireThat(t.state==='halted'&&t.job?.pending?.length,'当前没有需要重试的发言。')
+      return this.run(t)
+    }
+    requireThat(t.state==='listening','请等待当前发言结束。')
+    if(m.type==='room.redo'){
+      const old=find(t,m.entry)
+      requireThat(order.includes(old.who)&&!old.superseded,'这条发言无法重新生成。')
+      const src=t.entries.find(e=>e.id===old.source)
+      requireThat(src,'原问题已不可用。')
+      const original=old.requestType||'discuss'
+      // One original response per author and request. Recompute the boundary by
+      // identity because earlier edits may have shifted the stored positions.
+      const cutoff=old.independent?t.entries.indexOf(src)+1:
+        t.entries.findIndex(e=>e.source===src.id&&e.who===old.who)
+      t.job={type:original==='discuss'?'redo':original,source:src.id,input:old.input,independent:!!old.independent,
+        cutoff,pending:[old.who],replace:old.id}
+    }else if(m.type==='room.summary'||m.type==='room.verify'){
+      const verify=m.type==='room.verify',input=clean(m.text,2200)
+      if(verify)requireThat(input,'请填写文献题名、DOI 或完整引用。')
+      const target=targetOf(m,'','codex')
+      requireThat(target!=='both','请选择一位成员。')
+      const src=entry(t,'me','user',verify?'文献核实':'阶段总结',verify?'请核实文献及 DOI\n'+input:'请整理阶段共识、分歧、证据和待验证问题。',{target})
+      t.job={type:verify?'verify':'summary',input,pending:[target],source:src.id,registry:verify&&m.registry===true}
+    }else{
+      requireThat(create||m.type==='room.next','无法执行该讨论操作。')
+      const text=clean(m.text)||(m.continue===true?'请继续一轮，聚焦当前分歧和可验证的证据。':'')
+      requireThat(text,'请填写发言，或选择「继续一轮」。')
+      const target=create?'both':targetOf(m,text)
+      if(!create){t.round++;if(target==='both')t.turn++}
+      const q=m.quote?find(t,m.quote):null
+      const quote=q?{id:q.id,who:q.who,text:q.text.slice(0,860)}:undefined
+      const files=prepareMaterials(t.cwd,m.files||[])
+      if(create){
+        const plan=this.knowledge.view(t.cwd,t.memoryEnabled).inheritance
+        t.openingMemoryIds=plan.ids
+        t.openingExcluded=plan.enabled?plan.skipped:0
+      }
+      Object.assign(t,discussionOptions(m,t))
+      const src=entry(t,'me','user',create?'核心议题':'主持人发言',text,{quote,files,target,discussionMode:t.discussionMode,roles:t.roles})
+      const pending=target==='both'?(t.turn%2?[...order]:order.toReversed()):[target]
+      t.job={type:'discuss',source:src.id,independent:create,cutoff:create?t.entries.length:null,pending}
+    }
+    return this.run(t)
+  }
+  async run(t){
+    const host=this.host,job=t.job
+    const source=find(t,job.source)
+    const status=host.clientStatus()
+    host.send({type:'clients',...status})
+    for(const a of job.pending)requireThat(status.clients[a],people[a]+' 未找到，点击侧栏成员可重新检测。')
+    const controller=new AbortController(),signal=controller.signal
+    host.active={id:t.id,controller}
+    host.send({type:'busy',value:true})
+    t.state='speaking'
+    const errors=[]
+    try{
+      this.save(t,true)
+      if(job.registry&&source.registry===undefined){
+        const lookup=host.api.lookupDOIs||(await import('./references.mjs')).lookupDOIs
+        source.registry=await lookup(job.input,signal)
+        signal.throwIfAborted()
+        this.save(t)
+      }
+      const speak=async who=>{
+        signal.throwIfAborted()
+        const audit={}
+        const prompt=promptFor(t,who,this.memories(t),audit)
+        const call={id:uid(),who,round:source.round,at:Date.now(),status:'active',model:t.models[who],context:audit}
+        t.calls.push(call)
+        this.save(t)
+        try{
+          const raw=await host.api.runAgent({agent:who,phase:'round',cwd:t.cwd,model:call.model,prompt,signal,
+            images:who==='codex'?currentImages(t.cwd,source.files):[],
+            onEvent:ev=>{
+              if(signal.aborted||call.status!=='active')return
+              if(ev.kind==='usage'){call.usage=ev.usage;return}
+              const preview=ev.kind==='preview',text=redact(ev.text).trim().slice(0,preview?18000:600)
+              if(!text)return
+              host.send({type:'roomEvent',id:t.id,who,text,preview})
+            }})
+          signal.throwIfAborted()
+          requireThat(typeof raw==='string'&&raw.trim(),'客户端未返回完整的公开回答。')
+          const title={summary:'阶段总结',verify:'文献核实',redo:'重新回答',discuss:job.independent?'独立观点':'讨论意见'}[job.type]
+          entry(t,who,job.type==='summary'?'summary':'answer',title,redact(raw).trim(),{
+            source:job.source,requestType:job.type==='redo'?'discuss':job.type,input:job.input,
+            round:source.round,turn:source.turn??t.turn,independent:job.independent,replaces:job.replace})
+          call.status='complete'
+          job.pending=job.pending.filter(a=>a!==who)
+        }catch(err){
+          call.status=signal.aborted?'stopped':'failed'
+          if(!signal.aborted)errors.push(people[who]+' · '+redact(err.message))
+        }finally{
+          call.end=Date.now()
+          this.save(t)
+        }
+      }
+      if(job.independent){
+        const settled=await Promise.allSettled(job.pending.map(speak))
+        for(const result of settled)if(result.status==='rejected')throw result.reason
+      }else{
+        for(const who of [...job.pending]){
+          await speak(who)
+          if(errors.length||signal.aborted)break
+        }
+      }
+    }catch(e){
+      if(!signal.aborted)errors.push(redact(e.message))
+    }finally{
+      if(job.pending.length){
+        t.state='halted'
+        entry(t,'system','warning',signal.aborted?'已停止':'发言未完成',errors.join('\n')||'已保留完整答复，可重试剩余发言。')
+      }else{t.state='listening';t.job=null}
+      host.active=null
+      host.send({type:'busy',value:false})
+      this.save(t)
+      host.send({type:'focus'})
+    }
+  }
+  close(){this.db.close()}
+}

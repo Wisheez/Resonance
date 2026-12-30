@@ -1,0 +1,34 @@
+/* Conversation controls and the two-column, local reply comparison. */
+.modes-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.modes-settings .r-field {font-size:13px;gap:6px;margin-bottom:5px}
+.modes-settings textarea {line-height:1.5;resize:vertical;max-height:110px}
+.modes-settings select {width:100%}
+.modes-settings p {font-size:12px;color:var(--muted);line-height:1.6}
+#modeAutoHelp {padding:9px 12px;background:var(--amber-bg);color:var(--amber);border-radius:9px}
+#modeStatus {
+  display:flex;align-items:center;gap:6px;flex:none;width:min(100%,var(--measure));margin-inline:auto;
+  color:var(--sub);font-size:12px;padding:5px var(--gutter) 0
+}
+#modeStatus:not([hidden])::before {content:"";background:var(--dot);width:6px;height:6px;border-radius:100%}
+#modeStatus>span {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#modeStatus button {font-size:12.5px;padding:5px 10px}
+#modeStatus button.mild {border:1px solid var(--edge);color:var(--text)}
+#modal:has(.mode-compare) {width:min(92vw,1010px)}
+#modal:has(.mode-compare) .dialogBody {max-height:65vh}
+.mode-compare-top {display:flex;align-items:center;gap:12px;margin:8px 0 15px;color:var(--muted);font-size:12px}
+.mode-compare-top select {font-size:13px;flex:none}
+.mode-compare section {border:1px solid var(--edge);padding:14px 16px;border-radius:16px;overflow-wrap:anywhere;min-width:0}
+.mode-compare h3 {margin:0;display:flex;align-items:center;gap:8px}
+.mode-compare .ava {width:23px;height:23px}
+.mode-compare small {display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.mode-compare .body {font-size:14px;margin-top:12px}
+.mode-compare .body+.body {border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:650px) {
+  .mode-compare .modes-grid {grid-template-columns:minmax(0,1fr)}
+  .mode-compare-top {flex-wrap:wrap}
+}
+@media(max-height:670px) {
+  .modes-settings textarea {height:57px}
+  .modes-settings .r-field {margin-top:9px}
+  #modeStatus {padding-top:1px}
+}

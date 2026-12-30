@@ -1,0 +1,33 @@
+# Local dependencies and build artifacts
+/.build/
+/.qa/
+/dist/
+/runtime/
+/node_modules/
+/*.exe
+/*.dll
+/*.pdb
+/tests/pdf-fixture-*/
+/test-results/
+/playwright-report/
+# User state
+.env
+.env.*
+*.sqlite*
+*.db
+*.db-*
+*.log
+*.bak
+*.lnk
+*.zip
+*.nupkg
+*.whl
+*.key
+*.pem
+__pycache__/
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini

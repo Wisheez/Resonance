@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resonance 3.0</title>
+<link rel="icon" href="Resonance.ico?v=mono1">
+<link rel="stylesheet" href="style.css?v=2.0-projects">
+<link rel="stylesheet" href="room.css?v=2.0-projects">
+<link rel="stylesheet" href="projects.css?v=1">
+<link rel="stylesheet" href="rich.css?v=1">
+<link rel="stylesheet" href="library.css?v=1">
+<link rel="stylesheet" href="modes.css?v=1">
+<link rel="stylesheet" href="research.css?v=3">
+<script defer src="marked.umd.js?v=17"></script>
+<script defer src="rich.js?v=1"></script>
+<script defer src="library.js?v=1"></script>
+<script defer src="modes.js?v=1"></script>
+<script defer src="research.js?v=3"></script>
+<script defer src="session.js?v=3"></script>
+<script defer src="room.js?v=3.0"></script>
+<script defer src="projects.js?v=3.0"></script>
+<script defer src="app.js?v=3.0"></script>
+</head>
+<body>
+<aside id="rail" aria-label="工作区">
+  <div class="brand">
+    <img class="brand-mark" src="Resonance.ico?v=mono1" width="27" height="27" alt="">
+    Resonance
+    <button id="collapse" class="iconButton" data-action="collapse" title="收起侧栏" aria-label="收起侧栏" aria-controls="rail"><i data-icon="panel"></i></button>
+  </div>
+  <button class="new" data-action="r-new"><i data-icon="compose"></i>发起讨论</button>
+  <button class="new taskNew" data-action="new"><i data-icon="task"></i>新建任务</button>
+  <label class="search"><i data-icon="search"></i><input placeholder="搜索历史记录" aria-label="搜索历史记录" type="search" id="search" maxlength="120" aria-keyshortcuts="Control+k"><kbd>Ctrl K</kbd></label>
+  <div class="cap history-head">
+    <span>项目</span><span id="total"></span>
+    <button class="iconButton" id="sessionBin" data-action="session-bin" title="本机回收站" aria-label="本机回收站"><i data-icon="trash"></i></button>
+    <button class="iconButton" data-action="project-add" id="addProject" title="添加项目文件夹" aria-label="添加项目文件夹"><i data-icon="folderPlus"></i></button>
+  </div>
+  <nav id="history" aria-label="讨论与任务"></nav>
+  <div id="monitors"></div>
+  <div class="rail-foot">
+    <button class="guide" data-action="help"><i data-icon="help"></i>使用指南</button>
+    <button id="theme" class="iconButton" type="button" title="外观设置" aria-label="外观设置" aria-expanded="false" aria-controls="themes"><i data-icon="display"></i></button>
+    <div id="themes" role="group" aria-label="选择外观" hidden>
+      <button data-theme-value="system"><i data-icon="display"></i>跟随系统<i data-icon="tick"></i></button>
+      <button data-theme-value="light"><i data-icon="sun"></i>浅色<i data-icon="tick"></i></button>
+      <button data-theme-value="dark"><i data-icon="moon"></i>深色<i data-icon="tick"></i></button>
+    </div>
+  </div>
+</aside>
+<main>
+  <header>
+    <button class="iconButton" id="expand" data-action="collapse" title="展开侧栏" aria-label="展开侧栏" aria-controls="rail"><i data-icon="panel"></i></button>
+    <div id="headline">新建任务</div>
+    <div id="tools"></div>
+  </header>
+  <section id="home">
+    <div id="roomStart" hidden>
+      <div class="wave" aria-hidden="true"></div>
+      <h1>今天想讨论什么？</h1>
+      <p class="intro"><span><img src="codex.svg" alt="">Codex</span><span><img src="agy.svg" alt="">Antigravity</span><i></i>首轮独立回答，默认逐轮等你发言</p>
+      <div class="compose">
+        <textarea id="roomGoal" rows="3" maxlength="4500" aria-label="核心议题" placeholder="输入你的问题，或分享一个研究思路…"></textarea>
+        <div id="startFiles" class="fileRow"></div>
+        <div class="r-bar">
+          <button class="iconButton" data-action="r-file" aria-label="添加附件" title="添加项目中的资料"><i data-icon="clip"></i></button>
+          <label class="selectWrap"><i data-icon="layers"></i><select id="rTemplate" aria-label="讨论模板">
+            <option>科研学术讨论</option><option>论文审稿与修改</option><option>实验方案设计</option><option>文献精读与分析</option><option>编程技术讨论</option><option>日常问题讨论</option><option>自定义讨论</option>
+          </select><i data-icon="down"></i></label>
+          <span class="spacer"></span>
+          <button class="subtle" data-action="r-modes" title="讨论模式和发言轮数"><span data-mode-caption>主持人模式</span><i data-icon="down"></i></button>
+          <button class="subtle" data-action="r-models" title="设置双方模型"><i data-icon="sliders"></i>模型</button>
+          <button class="primary submit" id="rStartButton" data-action="r-create" aria-label="开始讨论" title="开始讨论 (Ctrl + Enter)" aria-keyshortcuts="Control+Enter"><i data-icon="up"></i></button>
+        </div>
+      </div>
+      <div class="projectLine">
+        <button data-action="r-pick" id="roomFolder"><i data-icon="folder"></i><span>关联项目文件夹</span><i data-icon="down"></i></button>
+        <label class="projectTitle"><i data-icon="pen"></i><input id="projectName" aria-label="项目名称" placeholder="项目名称（选填）" maxlength="100"></label>
+      </div>
+      <div id="roomHint"></div>
+      <div class="kb-project" id="kbHome" hidden>
+        <button class="subtle" data-action="r-insights"><i data-icon="book"></i>项目概览</button>
+        <button class="subtle" data-action="r-library"><i data-icon="folder"></i>浏览资料</button>
+        <label><input type="checkbox" id="kbHomeCheck" checked><span id="kbHomeCount">继承项目记忆</span></label>
+      </div>
+      <div class="starter" aria-label="讨论示例">
+        <button data-action="r-example"><i data-icon="bulb"></i>探索论文方向</button>
+        <button data-action="r-review"><i data-icon="review"></i>模拟审稿</button>
+        <button data-action="r-read"><i data-icon="book"></i>精读文献</button>
+      </div>
+    </div>
+    <div id="welcome">
+      <div class="wave" aria-hidden="true"></div>
+      <h1>这次想一起完成什么？</h1>
+      <p class="intro">Antigravity 提出方案，Codex 回应。你批准后才会执行。</p>
+      <div class="compose">
+        <textarea id="goal" rows="3" maxlength="4500" aria-label="任务目标" placeholder="写下任务目标、限制条件和验收标准…"></textarea>
+        <div class="bar">
+          <button data-action="pick" id="picker"><i data-icon="folder"></i><span>选择项目文件夹</span><i data-icon="down"></i></button>
+          <span id="key">Ctrl + Enter</span>
+          <button class="primary submit" data-action="create" id="start" aria-label="开始讨论" aria-keyshortcuts="Control+Enter" title="开始讨论 (Ctrl + Enter)"><i data-icon="up"></i></button>
+        </div>
+      </div>
+      <div id="selected"></div>
+      <div class="kb-project" id="kbTask" hidden>
+        <button class="subtle" data-action="task-insights"><i data-icon="book"></i>项目概览</button>
+        <label><input type="checkbox" id="taskInherit">本次任务带入已启用的项目记忆</label>
+      </div>
+      <div class="road">
+        <span><i data-icon="chat"></i>共同讨论</span><i data-icon="chevron"></i>
+        <span><i data-icon="approve"></i>你来批准</span><i data-icon="chevron"></i>
+        <span><i data-icon="code"></i>Codex 执行</span><i data-icon="chevron"></i>
+        <span><i data-icon="check"></i>Antigravity 验收</span>
+      </div>
+    </div>
+  </section>
+  <div id="homeFooter"><i data-icon="shield"></i>仅选择可信项目。提交的内容将发送给已配置的模型服务。</div>
+  <section id="thread" hidden>
+    <div id="context"></div>
+    <div class="transcript">
+      <div id="feed" tabindex="0" aria-label="对话记录"><div id="chat"></div></div>
+      <button id="bottom" data-action="bottom" hidden><i data-icon="down"></i>回到最新</button>
+    </div>
+    <div id="modeStatus" hidden></div>
+    <div id="dock"></div>
+  </section>
+  <div id="toast" role="status" hidden></div>
+</main>
+<aside id="researchPanel" aria-label="研究面板" hidden></aside>
+<dialog id="modal"></dialog>
+</body>
+</html>

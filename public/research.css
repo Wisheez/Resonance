@@ -1,0 +1,98 @@
+/* Project dossier and prompt audit */
+#sessionBin {margin-left:auto;width:28px;height:28px;color:var(--muted)}
+#sessionBin .ic {width:15px;height:15px}
+#addProject {margin-left:0}
+#sessionMenu button {min-height:35px}
+#libNote {margin:7px 0;font-size:12px}
+@media(max-width:1080px){#researchOpen span {display:none} #tools #researchOpen .ic {display:block}}
+#researchPanel {background:var(--rail);width:clamp(310px,24vw,376px);display:flex;flex:none;flex-direction:column;min-height:0;border-left:1px solid var(--line);font-size:13px;z-index:3}
+.kb-head,.kb-head b,.kb-tabs,.kb-cap,.kb-project,.kb-filter,.kb-meta,.kb-budget,.kb-shortcuts,.kb-ops,.kb-access,#kbFooter,.kb-edit,.kb-edit label,.kb-project label,.kb-repo b,#room-ops {display:flex;align-items:center}
+.kb-head,.kb-cap,.kb-budget {justify-content:space-between;gap:8px}
+.kb-head {height:60px;padding:12px 12px 12px 19px}
+.kb-head b {font-size:14px;min-width:0;gap:9px;font-weight:600}
+.kb-head span {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.kb-tabs {background:var(--hover);padding:3px;border-radius:10px;margin:0 14px 7px;gap:2px}
+.kb-tabs button {border-radius:8px;flex:1;font-size:12.5px;color:var(--sub);padding:6px}
+.kb-tabs button[aria-pressed=true] {background:var(--elevated);color:var(--ink);font-weight:600;box-shadow:0 1px 4px #00000012}
+#kbBody {min-height:0;flex:1;overflow-y:auto;overflow-x:hidden;padding:8px 16px 20px;overflow-wrap:anywhere;user-select:text}
+.kb-project {gap:5px;margin:2px 0 0;color:var(--sub);flex-wrap:wrap}
+.kb-project label {gap:6px;margin-left:auto;font-size:12px;cursor:pointer;padding:6px}
+.kb-edit label {gap:6px;font-size:13px;cursor:pointer}
+.kb-project input,.kb-edit input,.kb-check input {margin:0;accent-color:var(--accent)}
+.kb-edit {gap:14px;color:var(--sub);margin-top:14px}
+.kb-edit select {min-width:135px;flex:1}
+.kb-access,.kb-shortcuts {gap:6px;flex-wrap:wrap}
+.kb-access button,.kb-shortcuts button {font-size:12px;color:var(--sub);border:1px solid var(--edge);flex:1;padding:7px}
+#researchPanel .kb-explain,#modal .kb-explain,.kb-empty,.kb-ref {font-size:12px;color:var(--muted);line-height:1.65;margin:9px 0}
+.kb-snapshot {display:grid;grid-template-columns:repeat(3,1fr);margin:3px 0 16px;text-align:center;font-size:12px;color:var(--muted)}
+.kb-snapshot>div+div {border-left:1px solid var(--line)}
+.kb-snapshot b {display:block;font-size:20px;line-height:1.2;color:var(--ink);font-weight:550;margin-bottom:4px}
+.kb-section {margin-top:19px}
+.kb-cap {min-height:26px;margin:4px 0 6px}
+.kb-cap h3 {margin:0;font-size:13px;font-weight:600;color:var(--text)}
+.kb-cap button {font-size:12px;padding:4px 7px;gap:4px;color:var(--muted)}
+#researchPanel .kb-cap .ic {height:14px;width:14px}
+.kb-note,.kb-repo,.kb-budget {background:var(--elevated);border:1px solid var(--line);border-radius:12px;padding:12px 13px;margin-bottom:9px}
+.kb-meta {gap:6px;color:var(--muted);font-size:12px}
+.kb-meta small {margin-left:auto;font-size:11px}
+.kb-meta .ic {width:13px;height:13px}
+.kb-kind {padding:3px 7px;background:var(--green-bg);color:var(--green);font-size:11.5px;border-radius:6px}
+.kb-kind.question {background:var(--amber-bg);color:var(--amber)}
+.kb-note p:not(.kb-ref),.kb-repo p {white-space:pre-wrap;line-height:1.75;font-size:13px;color:var(--text);margin-top:8px}
+.kb-ref {margin-bottom:0}
+.kb-ops {gap:1px;border-top:1px solid var(--line);margin:10px -5px -5px;padding-top:5px}
+.kb-ops button {font-size:12px;padding:4px 7px;color:var(--sub);gap:3px}
+.kb-ops .ic {width:13px;height:13px}
+.kb-ops button:last-child {margin-left:auto;color:var(--muted)}
+.kb-source,.kb-recent {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;text-align:left;color:var(--sub);padding:6px 3px;font-size:12.5px}
+.kb-source {font-size:11.5px;color:var(--muted);padding:5px 0 0}
+.kb-recent .ic,.kb-source .ic {display:inline-block;vertical-align:-3px;margin-right:7px;width:14px;height:14px}
+.kb-repo b {gap:6px;flex-wrap:wrap}
+.kb-repo small {color:var(--muted);font-size:11.5px}
+.kb-filter {gap:7px}
+.kb-filter input {flex:1;min-width:0;font-size:13px;padding:7px 9px}
+.kb-filter select {max-width:50%;padding:7px}
+.kb-budget {flex-wrap:wrap;font-size:12px}
+.kb-budget b {font-weight:550}
+.kb-budget span {font-size:11px;color:var(--muted)}
+.kb-budget progress {border:none;height:5px;width:100%;accent-color:var(--accent)}
+.kb-budget progress::-webkit-progress-bar {background:var(--wash);border-radius:6px}
+.kb-budget progress::-webkit-progress-value {background:var(--accent);border-radius:6px}
+.kb-check {font-size:12px}
+#kbCalls {width:100%}
+#kbFooter {gap:4px;justify-content:flex-end;padding:12px 14px 16px;border-top:1px solid var(--line)}
+#kbFooter button {font-size:12px;padding:7px 9px;gap:4px}
+#kbFooter .ic {width:14px;height:14px}
+#kbFooter button:first-child:not(:last-child){margin-right:auto}
+#room-ops {gap:4px;flex:none}
+#room-ops button {padding:5px 6px;font-size:12px}
+#room-ops b {font-size:12px;font-weight:400;margin-left:8px}
+#room-ops [data-action=r-modes] {flex-direction:row-reverse}
+#room-ops [data-action=r-modes] .ic,.r-bar [data-action=r-modes] .ic {width:12px}
+#researchOpen[aria-expanded=true] {background:var(--active);color:var(--ink)}
+.kb-project:not([hidden])+.starter {margin-top:16px}
+@media(min-width:1220px) and (max-width:1400px) {
+  .with-research #rail {width:217px}
+  .with-research #room-ops .ic,.with-research #room-ops b span,.with-research #tools .subtle .ic,.with-research .r-tools .ic {display:none}
+  .with-research {--gutter:16px}
+  .with-research .r-tools button,.with-research .r-foot [data-action=r-continue] {font-size:12px;padding-inline:6px}
+  .with-research #home {padding-inline:18px}
+  .with-research .intro {font-size:13px;gap:7px}
+  .with-research .road {gap:7px;font-size:12px}
+}
+@media(max-width:1219px) {
+ #researchPanel {position:fixed;right:0;top:0;height:100vh;width:min(370px,95vw);box-shadow:var(--shade)}
+}
+@media(max-width:1070px){
+ #room-ops .ic,#room-ops b span {display:none}
+ #room-ops {gap:3px}
+ #room-ops button {gap:0}
+ .r-bar [data-action=r-modes] {padding-inline:4px}
+ .r-bar {gap:4px}
+}
+@media(max-height:730px){
+ .kb-head {height:49px}
+ .kb-project:not([hidden])+.starter {margin-top:5px}
+ #roomStart:has(#kbHome:not([hidden])) .wave {height:38px;margin-bottom:3px}
+ #roomStart:has(#kbHome:not([hidden])) .intro {margin-block:6px 13px}
+}

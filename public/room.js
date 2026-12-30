@@ -1,0 +1,450 @@
+'use strict'
+const Room=(()=>{
+ const draftsById=new Map(),logs=new Map()
+ const tags=['已核实事实','文献支持','推测与假设','存在争议','证据不足','已确认决策']
+ const examples={
+   'r-example':['科研学术讨论','科研方向探索示例','先梳理现有数据和文献能支撑哪些研究问题。请独立提出 2–3 个论文方向，比较创新性、证据缺口、工作量和发表潜力。可以否定既有方案，不预设研究指标或方法。'],
+   'r-review':['论文审稿与修改','','请从审稿人的角度指出最影响结论可信度的三处问题。分别说明证据位置和可行的修改建议。'],
+   'r-read':['文献精读与分析','','请结合所选文献，梳理研究问题、方法和关键证据。哪些结论可以从原图表推导，哪些还需要验证？']
+ }
+ const visible=()=>!$('roomStart').hidden||task?.mode==='room'
+ const running=t=>t.state==='speaking'
+ const here=()=>task?.mode==='room'?task:null
+ const initial=()=>({text:'',target:'both',files:[],quote:null})
+ const folderDrafts=new Map()
+ let fresh=initial()
+ let selection=null,waiting=false,choosing=null,picking=null,custom={},pendingSend=null
+ function draft(t=here()){
+   if(!t)return fresh
+   if(!draftsById.has(t.id))draftsById.set(t.id,initial())
+   return draftsById.get(t.id)
+ }
+ const rb=(a,s,cls='',sym='')=>button('r-'+a,s,cls,sym)
+ const sub=(id,caption,ico)=>rb(id,caption,'subtle',ico)
+ const actionButton=(a,id,label,cls='',sym='')=>'<button data-action="r-'+a+'" data-id="'+esc(id)+'" class="'+cls+'">'+(sym?icon(sym):'')+esc(label)+'</button>'
+ const input=(id,value,max=100,placeholder='')=>'<input class="r-input" id="'+id+'" value="'+esc(value)+'" placeholder="'+esc(placeholder)+'" maxlength="'+max+'">'
+ const field=(label,control)=>'<label class="r-field">'+label+control+'</label>'
+ const textArea=(id,value,limit)=>'<textarea class="r-input" id="'+id+'" rows="4" maxlength="'+limit+'">'+esc(value)+'</textarea>'
+ const select=(id,options,cur)=>'<select id="'+id+'">'+options.map(([key,text])=>'<option value="'+esc(key)+'" '+(cur===key?'selected':'')+'>'+esc(text)+'</option>').join('')+'</select>'
+ const close=()=>{$('modal').close();dialogAction=null}
+ function init(){
+   Object.assign(shapes,{
+     bookmark:'M6 4Q6 3 7 3H17Q18 3 18 4V21L12 17L6 21Z',
+     more:'M5 12h.1M12 12h.1M19 12h.1',
+     quote:'M3 5h7v7l-4 6H3l3-6H3ZM14 5h7v7l-4 6h-3l3-6h-3Z'
+   })
+   $('roomGoal').addEventListener('keydown',e=>{if(!e.isComposing&&e.ctrlKey&&e.key==='Enter'&&!$('rStartButton').disabled)create()})
+   $('dock').addEventListener('keydown',e=>{if(e.target.id==='roomText'&&!e.isComposing&&e.ctrlKey&&e.key==='Enter'){e.preventDefault();next(false)}})
+   $('dock').addEventListener('input',e=>{if(e.target.id==='roomText')remember()})
+   $('dock').addEventListener('change',remember)
+ }
+ function remember(){
+   if(!here()||!$('roomText'))return
+   Object.assign(draft(),{text:$('roomText').value,target:$('rTarget').value})
+ }
+ function leave(){
+   Modes.cancel();Research.close()
+   $('roomStart').hidden=true
+   $('welcome').hidden=false
+   document.body.classList.remove('meeting','inRoom')
+   $('homeFooter').hidden=false
+ }
+ // Keep unsubmitted text and files in this window, scoped to the selected folder.
+ function forProject(m){
+   const old=Projects.keyOf(selection?.cwd),key=Projects.keyOf(m?.cwd)
+   if(old!==key){
+     folderDrafts.set(old,{draft:fresh,text:$('roomGoal').value,name:$('projectName').value,template:$('rTemplate').value})
+     const saved=folderDrafts.get(key)
+     folderDrafts.delete(key)
+     fresh=saved?.draft||initial()
+     $('roomGoal').value=saved?.text||''
+     $('projectName').value=saved?.name||''
+     $('rTemplate').value=saved?.template||'科研学术讨论'
+   }
+   serial++;waiting=false;choosing=null;selection=m
+   start()
+ }
+ function start(){
+   Modes.cancel();Research.close()
+   if(pendingProject){pendingProject=false;requested++;showStart=false}
+   remember()
+   task=null;currentID=null
+   $('search').value='';matches=null
+   document.body.classList.remove('inRoom')
+   document.body.classList.add('meeting')
+   $('thread').hidden=true;$('home').hidden=false
+   $('welcome').hidden=true;$('roomStart').hidden=false
+   $('headline').textContent='发起讨论';$('headline').title=''
+   $('tools').innerHTML=busy?button('live','返回进行中的讨论或任务','mild','clock'):'<span class="local">'+icon('shield')+'讨论阶段只读</span>'
+   Session.restore($('roomGoal'))
+   refresh();history();monitors()
+   $('roomGoal').focus()
+ }
+ function files(d,container){
+   if(!$(container))return
+   $(container).innerHTML=d.files.map((file,i)=>actionButton('remove',i,lastPart(file)+' ×','material','files')).join('')
+ }
+ function updateHint(cwd,info){
+   if(selection&&Projects.keyOf(cwd)===Projects.keyOf(selection.cwd))selection.inheritance=info
+   if(!selection)return
+   const count=selection.inheritance?.ids?.length||0
+   $('kbHomeCount').textContent='继承 '+count+' 条项目记忆'+(selection.inheritance?.skipped?' · '+selection.inheritance.skipped+' 条未选入':'')
+ }
+ function addFromLibrary(cwd,id,paths){
+   const t=here()
+   if(task?.id!==id||(!t&&!visible())||t&&t.state!=='listening'||Projects.keyOf(cwd)!==Projects.keyOf(t?.cwd||selection?.cwd))return false
+   const d=draft(),next=[...new Set([...d.files,...paths])]
+   if(next.length>8)return '每条消息最多 8 份附件。'
+   d.files=next;files(d,t?'chatFiles':'startFiles');return true
+ }
+ function refresh(){
+   Modes.refresh(selection?.cwd)
+   $('kbHome').hidden=!selection
+   if($('kbHomeCheck').dataset.scope!==Projects.keyOf(selection?.cwd)){
+     $('kbHomeCheck').dataset.scope=Projects.keyOf(selection?.cwd);$('kbHomeCheck').checked=true
+   }
+   if(selection)updateHint(selection.cwd,selection.inheritance)
+   const b=$('roomFolder')
+   b.className=selection?'selected':''
+   b.querySelector('span').textContent=waiting?'正在检查…':selection?lastPart(selection.cwd):'关联项目文件夹'
+   b.title=selection?.cwd||'未关联项目时，双方在独立空文件夹内讨论。'
+   $('roomHint').innerHTML=selection?'<span title="'+esc(selection.cwd)+'">'+esc(repoLabel(selection.repo))+' · 同一目录共用已确认的记忆</span>'+sub('unlink','取消关联'):''
+   $('rStartButton').disabled=waiting||offline||!!busy||!initialized
+   files(fresh,'startFiles')
+ }
+ function create(){
+   const text=$('roomGoal').value.trim()
+   if(!text){$('roomGoal').focus();return toast('请先写下想讨论的问题。')}
+   if(offline||busy||waiting||!initialized)return toast('请等待当前操作完成。')
+   $('rStartButton').disabled=true
+   send('room.create',{...Modes.payload(selection?.cwd,null),title:Rich.title(text),memoryEnabled:!selection||$('kbHomeCheck').checked,path:selection?.cwd,standalone:!selection,text,project:$('projectName').value,files:fresh.files,models:custom,template:$('rTemplate').value})
+ }
+ function receive(m){
+   if(m.type==='folder'&&linkRequest?.pick){
+     const old=linkRequest;linkRequest=null
+     if(m.draft)return false
+     if(!m.path||task?.id!==old.id)return true
+     linkRequest={...old,pick:false,request:'link-'+(++serial)}
+     send('inspect',{path:m.path,request:linkRequest.request})
+     return true
+   }
+   if(m.type==='project'&&typeof m.request==='string'&&m.request.startsWith('link-')){
+     const old=linkRequest
+     if(m.request!==old?.request)return true
+     linkRequest=null
+     if(old.id===task?.id&&old.rev===task.rev&&!busy){
+       modal('在此项目继续讨论？','<p class="pathname">'+esc(m.cwd)+'</p><p>会在这个项目建立新的讨论副本，保留原始独立讨论和公开发言。不会复制原记忆、附件或任务授权。</p><p>你下次发言时，双方可查阅所选目录，并使用其中已确认的项目记忆。现在不会调用模型。</p>',()=>{
+         if(task?.id===old.id&&task.rev===old.rev)call('link',{confirmed:true,path:m.cwd})
+       },'建立项目副本')
+     }
+     return true
+   }
+   if(m.type==='catalog'){
+     if($('modal').open&&$('fetchModels')?.dataset.request===m.request){
+       const counts=[]
+       for(const id of ['codex','agy']){
+         const list=$(id+'Model-history')
+         const options=m.models?.[id]||[]
+         const seen=new Set([...list.options].map(o=>o.value))
+         for(const value of options){
+           if(seen.has(value))continue
+           const opt=document.createElement('option');opt.value=value;opt.label=id==='agy'?'客户端列表':'本机缓存';list.append(opt)
+         }
+         counts.push(names[id]+' '+options.length+' 个')
+       }
+       $('fetchModels').disabled=false;$('modelStatus').textContent=counts.join(' · ')+'。点击输入框的下拉箭头选择。'
+     }
+     return true
+   }
+   if(m.type==='folder'&&choosing&&initialized){
+     choosing=null
+     if(!m.path)return true
+     if(m.draft)return false
+     waiting=true;refresh()
+     send('inspect',{path:m.path,request:'room-'+(++serial)})
+     return true
+   }
+   if(m.type==='project'&&typeof m.request==='string'&&m.request.startsWith('room-')){
+     if(m.request==='room-'+serial){
+       if(m.cwd!==selection?.cwd){
+         fresh.files=[]
+         if(selection)$('projectName').value=''
+       }
+       selection=m;waiting=false;Session.restore($('roomGoal'));refresh()
+     }
+     return true
+   }
+   if(m.type==='pickedFiles'){
+     const owner=picking;picking=null
+     if(!owner)return true
+     const paths=[...new Set([...owner.files,...m.paths])]
+     if(paths.length>8)toast('每条消息最多附加 8 份资料。')
+     else owner.files=paths
+     if(!here())refresh()
+     else files(draft(),'chatFiles')
+     return true
+   }
+   if(m.type==='handoff'){
+     selectProject(m.path,m.draft)
+     return true
+   }
+   if(m.type==='roomFile'){
+     if(m.base64)send('exportWord',{base64:m.base64})
+     else send('export',{text:m.text})
+     return true
+   }
+   if(m.type==='roomEvent'){
+     logs.set(m.id+m.who,m)
+     if(task?.id===m.id){
+       const follow=atBottom()
+       progress(task)
+       if(follow)scrollBottom()
+     }
+     return true
+   }
+   if(m.type==='task'){
+     if(m.task.mode==='room')updateHint(m.task.cwd,m.task.newRoomPlan||m.task.inheritance)
+     if(!running(m.task))for(const who of ['codex','agy'])logs.delete(m.task.id+who)
+     if(m.task.mode==='room'&&m.select&&running(m.task)){
+       if(pendingSend===m.task.id){Session.clear('room:'+pendingSend);draftsById.delete(pendingSend);pendingSend=null;if($('roomText'))$('roomText').value=''}
+       if(!tasks.some(v=>v.id===m.task.id)){
+         $('roomGoal').value='';fresh.files=[]
+         if(m.task.standalone)$('projectName').value=''
+       }
+     }
+     if(!m.busy && !$('roomStart').hidden) {
+       $('rStartButton').disabled=waiting||offline
+       $('tools').innerHTML='<span class="local">'+icon('shield')+'讨论阶段只读</span>'
+     }
+   }
+   if(m.type==='error'||m.type==='fatal'){
+     Modes.cancel()
+     if(m.request==='room-'+serial){
+       waiting=false;selection=null;fresh.files=[];$('projectName').value=''
+       m.message+=' 已解除项目关联，请重新选择。'
+     }
+     pendingSend=null
+     if(!$('roomStart').hidden)refresh()
+     if(m.type==='fatal')$('rStartButton').disabled=true
+   }
+   return false
+ }
+ let serial=0,linkRequest=null
+ function message(e,t){
+   if(e.kind==='warning')return '<div class="warning">'+icon('alert')+'<span><b>'+esc(e.title)+'</b>'+esc(e.text)+'</span></div>'
+   const me=e.who==='me',muted=e.superseded
+   const tag=e.tag?'<span class="annotation t'+tags.indexOf(e.tag)+'">'+esc(e.tag)+'</span>':''
+   const quote=e.quote?'<blockquote>'+esc(names[e.quote.who])+'　'+esc(e.quote.text)+'</blockquote>':''
+   const attachments=e.files?.map(f=>'<div class="fileBadge" title="'+esc(f.path)+'">'+icon('files')+esc(f.name)+'</div>').join('')||''
+   const who=me?'我':names[e.who]
+   const title=me&&e.target&&e.target!=='both'?'@'+names[e.target]:e.title
+   const a=(k,label,sym,cls='')=>'<button class="iconButton '+cls+'" data-action="r-'+k+'" data-id="'+esc(e.id)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(sym)+'</button>'
+   const archived=['archived','halted','speaking'].includes(t.state)
+   const buttons=[
+     a('copy','复制原文','copy'),
+     me&&!archived&&a('revise','编辑后作为新发言','pen'),
+     !archived&&a('quote','引用','quote'),
+     a('star',e.star?'已收藏':'收藏','bookmark',e.star?'r-starred':''),
+     a('tag','标注','tag'),a('branch','分支','branch'),
+     !archived&&!me&&!muted&&a('redo','重新回答','redo'),
+     a('remember','记住','memory')
+   ].filter(Boolean).join('')
+   const post='<article class="r-message '+(me?'r-me':'r-ai')+'" id="entry-'+esc(e.id)+'">'+(me?'<span class="ava self">我</span>':ava(e.who))+'<div class="r-post"><div class="r-meta"><b>'+esc(who)+'</b><span>'+esc(title)+'</span><time title="'+esc(date(e.at))+'">'+time(e.at)+'</time>'+tag+'</div><div class="r-bubble body">'+quote+format(e.text)+(e.registry?'<blockquote class="registry">Crossref 登记信息\n'+esc(e.registry)+'</blockquote>':'')+attachments+'</div><div class="r-actions">'+buttons+'</div></div></article>'
+   return muted?'<details class="old-reply"><summary>'+esc(who)+' · 查看被替换的原回答</summary>'+post+'</details>':post
+ }
+ function progress(t){
+   if(!$('rProgress'))return
+   $('rProgress').innerHTML=t.calls.filter(c=>c.status==='active').map(c=>{
+     const m=logs.get(t.id+c.who)
+     return '<div class="r-status">'+ava(c.who)+'<div><b>'+names[c.who]+'</b><span>'+(m?.preview?'公开答复预览':esc(m?.text||'正在准备发言…'))+'</span>'+(m?.preview?'<p>'+esc(m.text)+'</p>':'')+'</div></div>'
+   }).join('')
+ }
+ function show(t,select){
+   const old=task,changed=t.id!==old?.id,follow=changed||forceBottom||atBottom()
+   const offset=$('feed').scrollTop
+   if(old?.id!==t.id||old?.state!==t.state||select){
+     if(old?.id!==t.id||!running(t)||$('roomText')?.value)remember()
+   }
+   if(!running(t))for(const who of ['agy','codex'])logs.delete(t.id+who)
+   task=t;currentID=t.id;forceBottom=false
+   $('home').hidden=true;$('welcome').hidden=true;$('roomStart').hidden=true
+   $('thread').hidden=false
+   document.body.classList.add('meeting','inRoom')
+   $('headline').textContent=t.title;$('headline').title=t.title
+   $('tools').innerHTML=badge(t.state)+'<button class="subtle" id="researchOpen" data-action="r-insights" aria-label="研究面板" aria-expanded="false" title="项目概览、记忆和上下文">'+icon('panelRight')+'<span>研究面板</span></button>'+sub('memory','项目记忆 <span id="memoryCount">'+t.memories.length+'</span>','book')+sub('export','导出','export')+'<button class="iconButton" data-action="r-more" aria-label="更多" title="更多">'+icon('more')+'</button>'
+   $('context').innerHTML='<button data-action="r-settings" title="'+esc(t.cwd)+'">'+icon('folder')+'<b>'+esc(t.project)+'</b><span>'+esc(t.template)+' · '+(t.standalone?'独立讨论':'只读讨论')+'</span></button><div id="room-ops">'+(t.standalone?'':sub('library','资料','files'))+sub('compare','观点对比','panel')+sub('modes','<span data-mode-caption>主持人模式</span>','down')+'<b>第 '+t.round+' 轮<span> · '+t.calls.length+' 次调用</span></b></div>'
+   let last
+   $('chat').innerHTML=t.entries.map(e=>{
+     const label=e.round===1?'首轮独立发言':'第 '+e.round+' 轮'
+     const row=e.round!==last?'<div class="round">'+label+'　'+day(e.at)+'</div>':''
+     last=e.round
+     return row+message(e,t)
+   }).join('')+'<div id="rProgress" aria-live="polite"></div>'
+   progress(t)
+   if(changed||old.state!==t.state||select||running(t))dock(t)
+   if(follow)scrollBottom()
+   else $('feed').scrollTop=offset
+   if(old?.id===t.id&&old.state==='speaking'&&old.job?.replace&&t.state==='listening'){
+     const replacement=t.entries.find(e=>e.replaces===old.job.replace)
+     if(replacement)$('entry-'+replacement.id)?.scrollIntoView({block:'center'})
+   }
+   $('bottom').hidden=atBottom()
+   history()
+   Research.onRoom(t);Modes.observe(t,old)
+ }
+ function dock(t){
+   const d=draft(t)
+   if(busy&&busy!==t.id){$('dock').innerHTML=button('live','返回进行中的任务','mild');return}
+   if(running(t)){
+     $('dock').innerHTML='<div class="controls"><span class="spin"></span><b>'+(t.job.independent?'独立发言中':t.job.registry&&!t.calls.some(c=>c.status==='active')?'正在核对公开题录':'正在发言')+'</b><span id="elapsed"></span><span class="spacer"></span>'+button('stop','停止','red','stop')+'</div>'
+     return
+   }
+   if(t.state==='archived'){
+     $('dock').innerHTML='<div class="controls">已归档，可从任意一条消息发起分支。<span class="spacer"></span>'+rb('new','新讨论','mild','plus')+'</div>'
+     return
+   }
+   if(t.state==='halted'){
+     $('dock').innerHTML='<div class="controls"><b>本轮已暂停</b><span class="spacer"></span>'+sub('discard','放弃剩余发言')+rb('retry','重试未完成的发言','primary','history')+'</div>'
+     return
+   }
+   const target=select('rTarget',[['both','@双方'],['codex','@Codex'],['agy','@Antigravity']],d.target)
+   const attachment=t.standalone?'':'<button class="iconButton" data-action="r-file" aria-label="添加附件" title="添加附件">'+icon('clip')+'</button>'
+   $('dock').innerHTML='<div class="r-sendbox"><div id="quoteBox"></div><div id="chatFiles" class="fileRow"></div>'+
+     '<textarea rows="2" id="roomText" maxlength="4500" aria-label="我的发言" placeholder="说说你的看法，或用 @ 指定发言人…"></textarea>'+
+     '<div class="r-foot">'+attachment+'<label class="selectWrap">'+target+icon('down')+'</label>'+
+     '<div class="r-tools">'+sub('summary','阶段总结','approve')+sub('verify','文献核实','search')+'</div>'+
+     '<span class="spacer"></span>'+rb('continue','继续一轮','subtle','next')+
+     '<button class="primary submit" data-action="r-send" aria-label="发送" aria-keyshortcuts="Control+Enter" title="发送 (Ctrl + Enter)">'+icon('up')+'</button></div></div>'
+   $('rTarget').setAttribute('aria-label','指定发言人')
+   $('roomText').value=d.text
+   Session.restore($('roomText'))
+   composer(d)
+ }
+ function composer(d){
+   $('quoteBox').innerHTML=d.quote?'<span>'+esc(names[d.quote.who])+'　'+esc(d.quote.text.slice(0,100))+'</span>'+sub('unquote','取消引用'):''
+   files(d,'chatFiles')
+ }
+ function call(type,data={}){
+   if(!here())return
+   send('room.'+type,{id:task.id,rev:task.rev,...data})
+ }
+ function next(more){
+   if(!here()||!$('roomText')||busy||pendingSend)return
+   remember()
+   const d=draft(),text=d.text.trim()
+   if(!text&&!more){$('roomText').focus();return toast('写下你的观点，或选择「继续一轮」。')}
+   if(more&&(text||d.quote||d.files.length))return toast('当前有未发送的内容。请发送或清空后再继续一轮。')
+   forceBottom=true;pendingSend=task.id
+   call('next',{...Modes.payload(task.cwd,task,more?'both':d.target),text,continue:more,target:more?'both':d.target,quote:d.quote?.id,files:d.files})
+ }
+
+ function settings(t){
+   const m=t?.models||custom
+   const meta=t?field('讨论标题',input('roomTitle',t.title))+field('项目显示名称',input('rProject',t.project))+'<p class="pathname">'+esc(t.cwd)+'</p>':''
+   modal(t?'讨论设置':'选择模型',meta+field('Antigravity 模型 ID',Rich.modelPicker('agyModel',m.agy,'agy'))+field('Codex 模型 ID',Rich.modelPicker('codexModel',m.codex,'codex'))+'<p>留空使用默认模型，也可手输 ID 或选择历史记录。刷新会读取 Codex 本机缓存、调用 Antigravity 模型列表，不提交讨论内容。</p><button id="fetchModels" type="button" class="mild">'+icon('redo')+'刷新模型列表</button><p id="modelStatus" aria-live="polite"></p>',()=>{
+     const models={agy:$('agyModel').value.trim(),codex:$('codexModel').value.trim()}
+     Rich.rememberModels(models)
+     if(t)call('settings',{models,title:$('roomTitle').value,project:$('rProject').value})
+     else custom=models
+   },'保存')
+   $('fetchModels').onclick=()=>{
+     const b=$('fetchModels');b.dataset.request='models-'+(++modelSerial);b.disabled=true
+     $('modelStatus').textContent='正在查询可选模型…';send('catalog',{request:b.dataset.request})
+   }
+ }
+ let modelSerial=0
+ function memory(t,e){Research.edit(t,null,e)}
+ function stats(t){
+   const list=['agy','codex'].map(w=>{
+     const calls=t.calls.filter(c=>c.who===w)
+     const available=calls.filter(c=>Number.isFinite(c.usage?.input)&&Number.isFinite(c.usage?.output))
+     const sum=k=>available.reduce((n,c)=>n+c.usage[k],0).toLocaleString('zh-CN')
+     return '<h3>'+names[w]+'　'+calls.length+' 次</h3><p>已完成 '+calls.filter(c=>c.status==='complete').length+' 次，返回用量 '+available.length+' 次。</p><p>'+(available.length?'输入 '+sum('input')+'　输出 '+sum('output')+' tokens':'客户端尚未提供具体用量。')+'</p>'
+   }).join('')
+   modal('本次讨论用量',list+'<p>统计包含重试，不含父讨论。仅累计客户端实际提供的用量，费用请以服务商记录为准。</p>')
+ }
+ function action(a,b){
+   const key=a.slice(2),id=b.dataset.id,t=here()
+   if(key==='insights')return Research.active()?Research.close():Research.open(t?.cwd||selection?.cwd,t)
+   if(key==='modes')return Modes.open(t,t?.cwd||selection?.cwd)
+   if(key==='compare')return Modes.compare(t)
+   if(key==='library')return Research.files(t?.cwd||selection?.cwd)
+   if(key==='handover'){close();if(!busy)return Research.handoff(t);return toast('请等本轮结束。')}
+   if(key==='new')return start()
+   if(key==='pick'){Research.close();choosing=true;send('pickFolder');return}
+   if(key==='unlink'){Research.close();serial++;waiting=false;selection=null;fresh.files=[];$('projectName').value='';refresh();return}
+   if(key==='models')return settings()
+   if(key==='create')return create()
+   if(Object.hasOwn(examples,a)){
+     const [tpl,name,text]=examples[a]
+     $('rTemplate').value=tpl
+     if(name&&!$('projectName').value)$('projectName').value=name
+     const area=$('roomGoal')
+     if(!area.value.trim())area.value=text
+     else area.value=(area.value+'\n'+text).slice(0,4500)
+     area.focus();return
+   }
+   if(key==='file'){
+     const path=t?.cwd||selection?.cwd
+     if(!path||t?.standalone)return toast('请先关联项目文件夹，再添加其中的资料。')
+     picking=draft();send('pickFiles',{path});return
+   }
+   if(key==='remove'){
+     draft().files.splice(Number(id),1)
+     return files(draft(),t?'chatFiles':'startFiles')
+   }
+   if(!t)return
+   const e=t.entries.find(v=>v.id===id)
+   if(key==='copy'&&e)return Rich.copy(e.text)
+   if(key==='revise'&&e?.who==='me'&&$('roomText')){
+     const use=()=>{const el=$('roomText');if(task?.id!==t.id||!el)return;el.value=e.text.slice(0,4500);el.dispatchEvent(new Event('input',{bubbles:true}));el.focus()}
+     if($('roomText').value.trim())return modal('替换现有草稿？','<p>原消息不变。将原文放入输入框，核对后可作为新发言发送。</p>',use,'替换草稿')
+     return use()
+   }
+   if(['send','continue'].includes(key))return next(key==='continue')
+   if(key==='quote'||key==='unquote'){
+     if(!$('roomText'))return toast('请先等待发言完成。')
+     const d=draft()
+     d.quote=e||null;composer(d);$('roomText').focus();return
+   }
+   if(key==='more'){
+     const items=[sub('handover','整理阶段交接','bookmark'),sub('settings','讨论设置','code'),sub('stats','用量统计','history'),sub('favorites','本场收藏','bookmark')]
+     if(!busy&&t.state!=='halted'&&!t.standalone)items.push(sub('handoff','转入任务协作','approve'))
+     if(!busy&&t.state!=='halted'&&t.standalone)items.push(sub('link','在项目中继续讨论','folder'))
+     if(!busy&&t.state!=='archived')items.push(sub('finish','结束并归档','check'))
+     return modal('讨论选项','<div class="r-menu">'+items.join('')+'</div><p>讨论期间只读。需要修改文件时，转入任务协作并单独批准执行。</p>')
+   }
+   if(key==='favorites'){
+     const stars=t.entries.filter(e=>e.star)
+     return modal('本场收藏',stars.length?stars.map(e=>'<div class="memo"><p>'+esc(e.text)+'</p>'+actionButton('jump',e.id,'第 '+e.round+' 轮 · 定位发言','mild')+'</div>').join(''):'<p>点击消息下的「收藏」即可保存观点。</p>')
+   }
+   if(key==='jump'){
+     close()
+     const el=$('entry-'+id)
+     if(el){const d=el.closest('details');if(d)d.open=true;el.scrollIntoView({block:'center'});el.animate([{opacity:.3},{opacity:1}],500)}
+     return
+   }
+   if(key==='stats')return stats(t)
+   if(busy){if($('modal').open)close();return toast('请先等待当前发言结束，或停止本轮。')}
+   if(key==='settings')return settings(t)
+   if(key==='link'&&t.standalone){close();linkRequest={id:t.id,rev:t.rev,pick:true};send('pickFolder');return}
+   if(key==='star')return call('mark',{entry:id,star:!e.star})
+   if(key==='tag')return modal('标注发言',field('你对这条消息的判断',select('markTag',[['','无标注'],...tags.map(s=>[s,s])],e.tag||''))+'<p>标注只影响这条消息，不会自动写入项目记忆。</p>',()=>call('mark',{entry:id,tag:$('markTag').value}),'保存标注')
+   if(key==='branch')return modal('从这条消息发起分支',field('新讨论标题',input('branchTitle',('分支 · '+t.title).slice(0,100)))+'<p>复制到这条消息为止的讨论。原讨论保持不变，分支等你发言后才调用模型。</p>',()=>call('branch',{entry:id,title:$('branchTitle').value}),'建立分支')
+   if(key==='redo')return modal('让 '+names[e.who]+' 重新回答？','<p>重新调用该成员，原回答保留供查看，新的回答用于后续讨论。</p>',()=>call('redo',{entry:id}),'重新回答')
+   if(key==='retry')return call('retry')
+   if(key==='discard')return modal('放弃本轮剩余发言？','<p>保留已完成的回答。放弃后可以提出新问题，不能再从当前中断点重试。</p>',()=>call('discard',{confirmed:true}),'放弃并继续')
+   if(key==='memory'||key==='remember')return memory(t,e)
+   if(key==='forget')return modal('移除这条项目记忆？','<p>'+esc(t.memories.find(m=>m.id===id)?.text)+'</p><p>后续不再作为项目记忆传递。既有聊天记录保持原样。</p>',()=>call('memory',{remove:id,confirmed:true}),'确认移除')
+   if(key==='summary'||key==='verify'){
+     const verify=key==='verify'
+     const form=verify?field('文献题名、DOI 或完整引用',textArea('verifyText','',2200))+'<label class="r-check"><input type="checkbox" id="verifyRegistry">另向 Crossref 查询最多 3 个公开 DOI</label><p>仅勾选时向 Crossref 提交识别出的 DOI。所选成员会根据输入检索文献。请复查原文链接，登记信息无法证明文中结论。</p>':'<p>整理共识、分歧、证据缺口和待验证问题。不会自动写入项目记忆。</p>'
+     return modal(verify?'文献核实':'阶段总结',form+field('由谁来完成',select('askWhom',[['codex','Codex'],['agy','Antigravity']],'codex')),()=>call(key,{target:$('askWhom').value,registry:verify&&$('verifyRegistry').checked,text:verify?$('verifyText').value:''}),verify?'开始核实':'生成总结')
+   }
+   if(key==='export')return modal('导出讨论纪要','<p>导出公开发言、标注、收藏和阶段总结。不会附带项目记忆和运行日志。</p><div class="r-menu">'+sub('word','Word 文档（.docx）','files')+sub('md','Markdown（.md）','files')+'</div>')
+   if(key==='word'||key==='md'){close();return call('export',{format:key==='word'?'docx':'md'})}
+   if(key==='handoff'){close();return call('handoff')}
+   if(key==='finish')return modal('结束本次讨论？','<p>归档后可查看、导出或从原消息建立分支。未发送的草稿不会归档。</p>',()=>call('finish'),'结束并归档')
+ }
+ return {init,visible,updateHint,addFromLibrary,start,leave,receive,action,remember,show,dock,forProject,currentFolder:()=>selection?.cwd}
+})()
