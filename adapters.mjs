@@ -1,5 +1,6 @@
 import childProcess from 'node:child_process'
 import { readdirSync, statSync, lstatSync, realpathSync, readFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
@@ -229,13 +230,85 @@ function toolActivity(tool) {
 // Accept only public fields, and require both a final message and a completion event.
 // A partial result followed by EOF must never trigger the next agent.
 class AccessViolation extends Error {
-  constructor(){super('客户端报告了权限外的工具操作，本次调用已停止，已拒绝该答复。')}
+  constructor(){super('客户端报告了权限外的工具操作，本次调用已停止，已拒绝该答复。请核对已有文件变化。')}
+}
+
+const agyWrites=new Set(['write_file','edit_file','write_to_file','replace_file_content','multi_replace_file_content'])
+const claudeWrites=new Set(['Write','Edit'])
+const protectedNames=['.git','.agents','.claude','.gemini','.codex','.ssh','.aws','.env','.vscode']
+const samePath=(a,b)=>windows?a.toLowerCase()===b.toLowerCase():a===b
+
+// A ticket can only narrow the host-authorized execution phase. Neither
+// model output nor discussion permissions can select an executor or root.
+function authorize(agent,phase,cwd,ticket){
+  if(phase!=='execute')return null
+  // Preserve the pre-4.3 Codex path for callers already gated by the task engine.
+  if(agent==='codex'&&ticket===undefined)return {legacy:true}
+  const valid=ticket&&typeof ticket==='object'&&!Array.isArray(ticket)&&
+    ['approved','executor','root'].every(k=>Object.hasOwn(ticket,k))&&
+    ticket.approved===true&&ticket.executor===agent&&ticket.root===cwd
+  if(!valid)throw new Error('执行阶段需要本次批准，执行成员与项目必须一致。')
+  try{
+    if(localPath(cwd)&&path.dirname(cwd)!==cwd&&!samePath(os.homedir(),cwd)&&
+       samePath(realpathSync.native(cwd),cwd)){
+      const info=lstatSync(cwd,{bigint:true})
+      if(info.isDirectory())return info
+    }
+  }catch{}
+  throw new Error('执行阶段的项目目录不可用或已改变，请重新选择和批准。')
+}
+
+function sameDirectory(cwd,original){
+  try{
+    const dir=lstatSync(cwd,{bigint:true})
+    if(dir.isDirectory()&&dir.dev===original.dev&&dir.ino===original.ino&&samePath(realpathSync.native(cwd),cwd))return
+  }catch{}
+  throw new AccessViolation()
+}
+
+// Defense in depth for *reported* paths. The CLI permission policy must
+// enforce the scope itself; a received event is not a pre-operation callback.
+function projectTarget(cwd,value,scope,allowDirectory=false){
+  if(!scope||typeof value!=='string'||!value||/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(value)||
+    /^[\\/]{2}/.test(value)||/^[a-z]:(?![\\/])/i.test(value)||value.split(/[\\/]/).includes('..'))throw new AccessViolation()
+  sameDirectory(cwd,scope)
+  const file=path.resolve(cwd,value)
+  const rel=path.relative(cwd,file)
+  if(allowDirectory&&!rel)return '.'
+  if(!localPath(file)||!rel||rel==='..'||rel.startsWith('..'+path.sep)||path.isAbsolute(rel)||redact(rel)!==rel)
+    throw new AccessViolation()
+  let current=cwd
+  for(const name of rel.split(path.sep)){
+    if(protectedNames.includes(name.toLowerCase())||/^\.env[._-]/i.test(name)||
+      (windows&&/^(?:nul|aux|con|prn|com\d|lpt\d)(?:\.|$)/i.test(name)))throw new AccessViolation()
+    current=path.join(current,name)
+    try{
+      const item=lstatSync(current)
+      const valid=current===file?(item.isFile()&&item.nlink===1||allowDirectory&&item.isDirectory()):item.isDirectory()
+      if(!valid||item.isSymbolicLink()||!samePath(realpathSync.native(current),current))throw new AccessViolation()
+    }catch(e){
+      if(e.code!=='ENOENT')throw new AccessViolation()
+    }
+  }
+  return rel.split(path.sep).join('/')
 }
 
 // A transcript is a second line of defense, not proof of prevention. In
 // particular, Antigravity can report a provider search after it was requested.
-function checkReportedTool(agent,name,access){
-  if(!access)return
+function checkReportedTool(agent,name,access,scope){
+  if(scope&&agent==='codex')return
+  if((agent==='agy'&&agyWrites.has(name))||(agent==='claude'&&claudeWrites.has(name))){
+    if(scope)return
+    throw new AccessViolation()
+  }
+  if(agent==='agy'&&/^(?:write|edit|delete|move|rename|create|patch|remove)(?:_|$)/.test(name))throw new AccessViolation()
+  if(!access&&!scope){
+    if(agent==='codex'&&['file_change','mcp_tool_call','collab_tool_call'].includes(name))throw new AccessViolation()
+    if(agent==='agy'&&/^(?:mcp(?:_|$)|run_command$|command$|shell$|bash$|write$|edit$|delete_file$|invoke_subagent$)/.test(name))
+      throw new AccessViolation()
+    if(agent!=='claude')return
+  }
+  if(!access)access={project:true,web:false}
   if(agent==='claude'){
     if(name==='EndConversation')return
     if(!access.project||!['Read','Glob','Grep'].includes(name))throw new AccessViolation()
@@ -255,7 +328,7 @@ function checkReportedTool(agent,name,access){
   if(/^(?:mcp(?:_|$)|write_file$|edit_file$|run_command$|command$|shell$|bash$|write_to_file$)/.test(name))throw new AccessViolation()
 }
 
-function transcript(agent, emit, cwd, round, access) {
+function transcript(agent, emit, cwd, round, access, scope) {
   // Only a completed, named direct read inside the selected project can
   // corroborate a review. Search results and directory listings are not reads.
   function readPath(value) {
@@ -288,7 +361,7 @@ function transcript(agent, emit, cwd, round, access) {
   }
   function codex(event) {
     const { type, item } = event
-    if (item && ['item.started','item.updated','item.completed'].includes(type))checkReportedTool(agent,item.type,access)
+    if (item && ['item.started','item.updated','item.completed'].includes(type))checkReportedTool(agent,item.type,access,scope)
     if (type === 'turn.started') activity('已接收任务')
     if (type === 'turn.completed') {
       reportUsage(event.usage)
@@ -322,6 +395,21 @@ function transcript(agent, emit, cwd, round, access) {
   }
   const shown = new Set()
   const reads = new Map()
+  const writes = new Map()
+  function finishWrite(id,error,value){
+    const previous=writes.get(id)
+    const target=value==null?previous:projectTarget(cwd,value,scope)
+    if(!target||previous&&!samePath(previous,target))throw new AccessViolation()
+    writes.delete(id)
+    if(error){
+      state.failed=true
+      diagnostic('DUODESK_ACTION_DENIED')
+      activity('更新文件未成功')
+      return
+    }
+    projectTarget(cwd,target,scope)
+    activity('更新文件完成'+localFile(target))
+  }
   function claude(event) {
     // Never emit assistant deltas, tool inputs/outputs, system metadata, or
     // thinking blocks. Only the terminal public result is a complete answer.
@@ -336,23 +424,41 @@ function transcript(agent, emit, cwd, round, access) {
     }
     const content=event.message?.content
     if(event.type==='assistant'&&Array.isArray(content)){
-      for(const block of content)if(block?.type==='tool_use'||block?.type==='server_tool_use')
-        checkReportedTool('claude',block.name,access)
+      for(const block of content)if(block?.type==='tool_use'||block?.type==='server_tool_use'){
+        if(event.parent_tool_use_id||block.type==='server_tool_use')throw new AccessViolation()
+        checkReportedTool('claude',block.name,access,scope)
+      }
     }
     if (Array.isArray(content) && !event.parent_tool_use_id) {
       for (const item of content) {
         if (event.type === 'assistant' && item?.type === 'tool_use') {
+          if(claudeWrites.has(item.name)){
+            if(!scope||state.complete||typeof item.id!=='string'||!item.id||writes.has(item.id)||reads.has(item.id))throw new AccessViolation()
+            const target=projectTarget(cwd,item.input?.file_path,scope)
+            writes.set(item.id,target)
+            activity('正在更新文件'+localFile(target))
+            continue
+          }
           if (!['Read','Glob','Grep','EndConversation'].includes(item.name)) {
             state.failed=true
             diagnostic('DUODESK_ACTION_DENIED')
             continue
           }
           if (item.name==='EndConversation')continue
+          if(scope){
+            const direct=item.name==='Read'
+            const location=direct?item.input?.file_path:item.input?.path
+            if(direct||location)projectTarget(cwd,location,scope,!direct)
+          }
           const file=item.name==='Read'?localFile(item.input?.file_path):''
           const target=item.name==='Read'?readPath(item.input?.file_path):''
           const label=item.name==='Read'?'阅读文件':'搜索项目'
           if(typeof item.id==='string'&&item.id)reads.set(item.id,{label,file,target})
           activity('正在'+label+file)
+        }
+        if (event.type==='user'&&item?.type==='tool_result'&&writes.has(item.tool_use_id)){
+          finishWrite(item.tool_use_id,item.is_error||event.tool_use_result?.is_error)
+          continue
         }
         if (event.type === 'user' && item?.type === 'tool_result' && reads.has(item.tool_use_id)) {
           const {label,file,target}=reads.get(item.tool_use_id)
@@ -363,6 +469,7 @@ function transcript(agent, emit, cwd, round, access) {
       }
     }
     if (event.type !== 'result')return
+    if(writes.size)throw new AccessViolation()
     if(event.permission_denials?.length){
       state.failed=true
       diagnostic('DUODESK_ACTION_DENIED')
@@ -384,7 +491,30 @@ function transcript(agent, emit, cwd, round, access) {
   function agy(event) {
     if (event.init) activity('已接收任务')
     const step = event.step_update
-    if(step?.step_type==='tool')checkReportedTool(agent,String(step.tool_name||'').replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase(),access)
+    if(step?.step_type==='tool'){
+      const name=String(step.tool_name||'').replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase()
+      checkReportedTool(agent,name,access,scope)
+      const params=step.tool_info?.parameters
+      const reported=params?.Path??params?.path??params?.AbsolutePath??params?.absolute_path??params?.file_path??
+        params?.FilePath??params?.DirectoryPath??params?.SearchPath
+      if(scope&&reported&&!agyWrites.has(name))projectTarget(cwd,reported,scope,true)
+      if(agyWrites.has(name)){
+        if(state.complete)throw new AccessViolation()
+        const info=step.tool_info
+        const value=reported??params?.TargetFile??params?.target_file
+        const index=step.step_index
+        if(!Number.isInteger(index))throw new AccessViolation()
+        if(step.state==='ACTIVE'){
+          const target=projectTarget(cwd,value,scope)
+          if(writes.has(index)&&!samePath(writes.get(index),target))throw new AccessViolation()
+          if(!writes.has(index))activity('正在更新文件'+localFile(target))
+          writes.set(index,target)
+        }else{
+          finishWrite(index,step.state!=='DONE'||step.error||info?.error||info?.is_error||info?.success===false,value)
+        }
+        return
+      }
+    }
     if (step && typeof step.step_type === 'string' && !shown.has(step.step_index + '/' + step.state)) {
       // step_update.text_delta can contain non-public model data. Only map known
       // step names to fixed activity labels, and wait for the full result.response.
@@ -418,6 +548,7 @@ function transcript(agent, emit, cwd, round, access) {
     }
     const result = event.result
     if (result) {
+      if(writes.size)throw new AccessViolation()
       if (result.denied_actions?.length) {
         diagnostic('DUODESK_ACTION_DENIED')
         activity('客户端拒绝了部分工具操作')
@@ -492,10 +623,11 @@ function requireEmptyWorkspace(cwd,images){
   throw new Error('无项目权限时必须使用独立空目录，本次未启动客户端。')
 }
 
-function command(agent, phase, prompt, model, images, access) {
+function command(agent, phase, prompt, model, images, access, scope, cwd) {
   const selection = model ? ['--model', model] : []
   const files=access?.project??true
-  const web=access?.web??true
+  const web=access?.web??false
+  const edit=phase==='execute'&&Boolean(scope)
   if(agent==='claude'){
     // Fail closed if a client does not support any of these options. Safe mode
     // preserves CLI sign-in. Organization-enforced policy remains authoritative.
@@ -503,25 +635,34 @@ function command(agent, phase, prompt, model, images, access) {
       'Read(./.env*)','Read(./**/.env*)','Read(./.git/**)','Read(./**/.git/**)',
       'Read(./.ssh/**)','Read(./.aws/**)','Read(./**/credentials*)','Read(./**/secrets*)'
     ]}}
+    if(edit){
+      for(const tool of ['Write','Edit'])for(const name of protectedNames){
+        settings.permissions.deny.push(tool+'(./'+name+(name==='.env'?'*)':'/**)'))
+      }
+    }
+    const tools=edit?'Read,Glob,Grep,Edit,Write':files?'Read,Glob,Grep':''
+    const denied=['mcp__*','Bash','PowerShell','NotebookEdit','Agent','Task','WebFetch','WebSearch','Skill']
+    if(!edit)denied.push('Write','Edit')
+    if(!files)denied.push('Read','Glob','Grep')
     return {
       args:['--print','--verbose','--output-format','stream-json','--input-format','text',
         '--no-session-persistence','--restricted','--safe-mode','--no-chrome',
-        '--disable-slash-commands','--strict-mcp-config','--permission-mode','dontAsk',
-        '--permission-prompts','none','--tools',files?'Read,Glob,Grep':'',
-        '--disallowedTools',(files?'':'Read,Glob,Grep,')+'mcp__*,Bash,PowerShell,Write,Edit,NotebookEdit,Agent,Task,WebFetch,WebSearch,Skill',
+        '--disable-slash-commands','--strict-mcp-config','--permission-mode',edit?'acceptEdits':'dontAsk',
+        '--permission-prompts','none','--tools',tools,
+        '--disallowedTools',denied.join(','),
         '--settings',JSON.stringify(settings),...selection],
       input:prompt
     }
   }
   if (agent === 'codex') {
-    const policy = phase === 'execute' ? 'workspace-write' : 'read-only'
+    const policy = edit ? 'workspace-write' : 'read-only'
     const media=phase==='round'&&files?images.flatMap(file=>['--image',file]):[]
     // Use the built-in web tool. The local command sandbox remains read-only.
     // shell_tool controls command exposure. unified_exec alone does not remove
     // execution tools. Unsupported feature names must fail, never be retried.
     const disabled=['apps','browser_use','computer_use','hooks','plugins','multi_agent_v2','image_generation']
     if(!files)disabled.push('shell_tool','shell_snapshot','view_image','code_mode','code_mode_host','code_mode_only')
-    const discussion = phase === 'round' ? ['--web-search', web?'live':'disabled', '--no-read-memories',
+    const discussion = !edit ? [...(phase==='round'?['--web-search',web?'live':'disabled']:[]),'--no-read-memories',
       ...disabled.flatMap(name=>['--disable',name]),'-c','mcp_servers={}',
       ...(!files?['--ignore-user-config','-c','project_doc_max_bytes=0']:[])] : []
     return {
@@ -541,30 +682,32 @@ function command(agent, phase, prompt, model, images, access) {
   }
   if (windows && escapedSize + slashes > 30_000) throw new Error('Antigravity 的任务上下文过长，请缩短输入或新建讨论。')
   // Restrict this one invocation only. Do not change the user's global or IDE settings.
-  const deny=['write_file(*)','command(*)','mcp(*)']
+  const deny=edit?['command(*)','mcp(*)']:['write_file(*)','command(*)','mcp(*)']
   if(!files)deny.push('read_file(*)')
   if(!web)deny.push('read_url(*)')
   if(!files||!web)deny.push('execute_url(*)','download_url(*)')
-  const readOnly = phase === 'round' ? ['--settings',JSON.stringify({
-    permissions:{deny},allowNonWorkspaceAccess:false,
+  if(edit)for(const name of protectedNames)deny.push('write_file('+path.join(cwd,name).replaceAll('\\','/')+')')
+  const settings = ['--settings',JSON.stringify({
+    permissions:{deny,...(edit?{allow:[]}:{})},allowNonWorkspaceAccess:false,
     toolPermission:!files&&!web?'strict':'request-review'
-  })] : []
+  })]
+  if(windows&&escapedSize+slashes+settings[1].length>31_000)throw new Error('工作目录或发言过长，请缩短后重试。')
   return {
-    args: ['--mode', 'plan', '--no-server', '--sandbox', '--disable-slash-commands',
-      '--output-format', 'stream-json', '--print-timeout', '45m', ...readOnly, ...selection, '-p', prompt],
+    args: ['--mode', edit?'accept-edits':'plan', '--no-server', '--sandbox', '--disable-slash-commands',
+      '--output-format', 'stream-json', '--print-timeout', edit?'120m':'45m', ...settings, ...selection, '-p', prompt],
     input: '',
   }
 }
 
-export async function runAgent({ agent, phase, cwd, prompt, model, images=[], signal, access, onEvent = () => {},
+export async function runAgent({ agent, phase, cwd, prompt, model, images=[], signal, access, execution, onEvent = () => {},
   timeoutMs = (phase === 'execute' ? 120 : 45) * 60_000 }) {
   const cancelled = () => new DOMException('本轮任务已停止。', 'AbortError')
   if (signal?.aborted) throw cancelled()
   if (!agents.includes(agent) ||
-      !['proposal', 'response', 'execute', 'review', 'round'].includes(phase) ||
-      (agent !== 'codex' && phase === 'execute')) throw new Error('协作角色或阶段不正确。')
+      !['proposal', 'response', 'execute', 'review', 'round'].includes(phase)) throw new Error('协作角色或阶段不正确。')
   const selection = validateModel(model)
   if (!path.isAbsolute(cwd) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('请选择有效的项目目录并填写任务。')
+  const scope=authorize(agent,phase,cwd,execution)
   const limits=discussionAccess(phase,access)
   if(limits&&!limits.project)requireEmptyWorkspace(cwd,images)
   const label = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}[agent]
@@ -575,7 +718,8 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
   if(agent==='claude')await verifyClaudeProgram(file,signal)
   if(signal?.aborted)throw cancelled()
   if(agent==='claude'&&limits&&!limits.project)requireEmptyWorkspace(cwd,images)
-  const { args, input } = command(agent, phase, prompt, selection, images, limits)
+  if(scope&&!scope.legacy)sameDirectory(cwd,scope)
+  const { args, input } = command(agent, phase, prompt, selection, images, limits, scope, cwd)
 
   return new Promise((resolve, reject) => {
     let child
@@ -590,7 +734,7 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
     }
     let pending = ''
     let stopped = null
-    const { state, diagnostic, line } = transcript(agent, onEvent, cwd, phase === 'round',limits)
+    const { state, diagnostic, line } = transcript(agent, onEvent, cwd, phase === 'round',limits,scope)
     function releasePipes() {
       child.stdout.destroy()
       child.stderr.destroy()

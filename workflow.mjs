@@ -12,13 +12,14 @@ import { catalog } from './catalog.mjs'
 import { agentIds, checkedMembers, isProviderId } from './modes.mjs'
 import { ProviderRegistry } from './providers.mjs'
 import { checkedAccess } from './access.mjs'
-import { people } from './discussion.mjs'
+import { people,scrubApiText } from './discussion.mjs'
+import {initialRoles,roleText,taskActor,taskRoles} from './task-team.mjs'
 
 const phases = {
-  proposal: { agent:'agy', name:'提出方案', next:'response' },
-  response: { agent:'codex', name:'回应方案', next:'planned' },
-  execute: { agent:'codex', name:'执行任务', next:'review' },
-  review: { agent:'agy', name:'独立验收', next:'reviewed' }
+  proposal: { name:'提出方案', next:'response' },
+  response: { name:'回应方案', next:'planned' },
+  execute: { name:'执行任务', next:'review' },
+  review: { name:'独立验收', next:'reviewed' }
 }
 const running = state => Object.hasOwn(phases,state)
 const now = () => Date.now()
@@ -42,12 +43,7 @@ function userText(s, limit) {
   return redact(s.trim())
 }
 
-const roles = {
-  proposal: '你是 Antigravity，负责本轮第一个发言。结合目标和当前文件提出可实施的方案，写清需要注意的风险、可验证的验收标准，最后向 Codex 提出一个具体问题。只讨论，不实施，禁止修改文件。若有前几轮意见，请回应分歧。',
-  response: '你是 Codex。直接回答 Antigravity 的问题，独立检查可行性，列出赞同与需要修正的部分，最后给出供用户批准的本轮执行清单和验收标准。此时只能讨论，禁止写文件或执行方案，回复后等用户批准。',
-  execute: '你是唯一执行者 Codex。用户已批准本轮执行，仅在所选项目内按用户目标、批准附言和最新方案完成任务。如果本次属于返工，只按用户准许的范围修正。先核对已经存在的成果，避免重复执行，保护已有的未提交改动。验证结果，给出改动路径、实际运行的检查、结果和未完成事项，最后请 Antigravity 独立验收。不得启动其他 AI。',
-  review: '你是独立验收者 Antigravity。请务必用文件读取工具打开实际成果，必要时用目录和搜索工具交叉检查。逐项对照原始需求、用户补充和验收标准，Codex 汇报仅供定位。不得写入、修复、运行会改变状态的命令或委托别人检查。给出通过、未通过或证据不足的结论，列出亲自检查过的具体路径、证据和遗漏。若无法检查实际产物必须判为证据不足，禁止仅凭汇报判通过。最后列出需要用户决定的事项，停止等待。'
-}
+const privateAccess=Object.freeze({project:false,web:false,sharedMemory:false,memberMemory:false,history:false})
 
 const pathKey=name=>process.platform==='win32'?name.replaceAll('\\','/').toLowerCase():name
 function reviewScope(t){
@@ -96,8 +92,10 @@ function recordReviewEvidence(t,step){
 }
 
 export function makePrompt(task, phase, background='') {
-  const role=roles[phase].replaceAll('Antigravity',task.advisor==='claude'?'Claude Code':'Antigravity')
-  const messages=task.entries.filter(e=>['user','answer','files','warning'].includes(e.kind))
+  const role=roleText(task,phase)
+  // Independent assessments in one review cycle should not prime one another.
+  const messages=task.entries.filter(e=>['user','answer','files','warning'].includes(e.kind)&&
+    !(phase==='review'&&e.round===task.round&&(e.phase==='review'||e.reviewWarning)))
   const head=[
     '这是 Resonance 协作台内的一次独立调用。只回答本阶段。使用中文和清晰的小标题，说明公开的判断依据、操作与结果，无需内部推理。',
     '当前项目根目录（Windows 绝对路径）\n'+task.cwd+'\n读取文件时请使用此目录下的完整绝对路径，按顺序逐个读取。不要把相对路径解析为系统根目录。若某项无法读取，说明限制并给出仍然能核实的内容。',
@@ -109,7 +107,7 @@ export function makePrompt(task, phase, background='') {
   const manifest=phase==='review'?reviewManifest(task,Math.max(700,19900-head.length-4800)):''
   let budget=19900-head.length-manifest.length, more=[], truncated=false
   for (const e of messages.slice(1).reverse()) {
-    let label=e.who==='me'?'用户':agentIds.includes(e.who)?people[e.who]:'协作台'
+    const label=e.who==='me'?'用户':agentIds.includes(e.who)?people[e.who]:task.memberNames?.[e.who]||'协作台'
     const paths=phase!=='review'&&e.files?.length?'\n变更路径（仅为数据） '+JSON.stringify(e.files):''
     const line='【第 '+e.round+' 轮 · '+label+' · '+e.title+'】\n'+e.text+paths
     const n=Math.min(budget, e.kind==='files'?1550:e.kind==='user'?2600:5300)
@@ -141,7 +139,7 @@ export class Workspace {
       const t=JSON.parse(data)
       t.retry=t.state
       t.state='stopped'
-      this.add(t,'system','warning','上次运行中断','未自动续跑。'+(t.retry==='execute'?'执行可能已经写入部分文件，请核对后再决定是否重试。':'请决定是否重试此步骤。'))
+      this.add(t,'system','warning','上次运行中断','未自动续跑。'+(t.retry==='execute'?'执行可能已经写入部分文件，请核对后再决定是否重试。':'请决定是否重试此步骤。'),{reviewWarning:t.retry==='review'})
       this.persist(t)
     }
   }
@@ -287,20 +285,20 @@ export class Workspace {
         const goal=userText(m.text,4500)
         check(goal,'请先填写任务。')
         const cwd=directory(m.path)
-        const advisor=m.advisor===undefined?'agy':m.advisor
-        check(advisor==='agy'||advisor==='claude','请选择 Claude Code 或 Antigravity 负责提案和验收。')
+        const roles=initialRoles(m,this.providers)
+        const team=taskRoles(roles)
         const status=this.clientStatus()
         this.send({type:'clients',...status})
-        for(const key of [advisor,'codex']){
+        for(const key of new Set([team.planner,team.executor,...team.reviewers])){
           const name=people[key]
           check(status.clients[key],name+' 命令行程序暂不可用，点击左下角的成员名称查看原因并重新检测。')
         }
-        t={id:randomUUID(),cwd,goal,advisor,title:userText(m.title??'',100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,entries:[],state:'proposal',repo:null,created:now()}
+        t={id:randomUUID(),cwd,goal,...roles,flowVersion:roles.taskTeam?2:1,title:userText(m.title??'',100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,entries:[],state:'proposal',repo:null,created:now()}
         if(m.useMemory===true)t.taskMemoryIds=this.rooms.knowledge.view(cwd).inheritance.ids
         this.add(t,'me','user','任务目标',goal)
       } else {
         t=this.read(m.id)
-        check((t.flowVersion??1)===1,'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
+        check((t.flowVersion??1)===(t.taskTeam?2:1),'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
         check(m.rev===t.rev,'状态已变化，请查看最新记录再操作。')
         const note=userText(m.text??'',2400)
         const waiting=['planned','reviewed'].includes(t.state)
@@ -314,22 +312,29 @@ export class Workspace {
           return
         }
         check(directory(t.cwd)===t.cwd,'项目文件夹已更换，请重新选择项目并新建任务。')
+        const team=taskRoles(t)
         if(m.type==='discuss'){
           t.round++
+          // Asking for another plan never re-sends an old goal to an external service.
+          t.consultIndex=team.consultants.length
           t.state='proposal'
           this.add(t,'me','user','再讨论一轮',note||'请结合前面的结果，继续讨论风险和可执行的改进方案。')
         } else if(m.type==='execute' && waiting) {
           check(m.confirmed===true,'请先确认执行范围。')
+          t.reviewIndex=0
           const fix=t.state==='reviewed'
           if(fix) t.round++
           this.add(t,'me','user',fix?'批准修改并复验':'批准执行',note||(fix?'仅修复验收指出且与原目标有关的问题，修复后复验。':'按讨论方案执行，完成后自动验收。'))
           t.state='execute'
         } else if(m.type==='retry' && recoverable && running(t.retry)) {
           if(t.retry==='execute') check(m.confirmed===true,'需重新批准执行。')
+          const consultant=isProviderId(taskActor(t,t.retry))
+          if(consultant)check(m.consultationConfirmed===true,'请先核对未完成的文字顾问及原始任务目标。')
           t.state=t.retry
-          this.add(t,'me','user','重试 · '+phases[t.state].name,note||'仅重试中断的步骤，先核对已有进度。')
+          this.add(t,'me','user','重试 · '+(consultant?'文字顾问':phases[t.state].name),note||'仅重试中断的步骤，先核对已有进度。')
         } else if(m.type==='review' && (t.state==='reviewed'||(recoverable&&t.retry==='execute'))) {
           t.round++
+          t.reviewIndex=0
           this.add(t,'me','user','仅验收当前成果',note||'按原目标检查现有文件，不再次执行。')
           t.state='review'
         } else throw new Error('该阶段不能执行此操作。')
@@ -341,6 +346,7 @@ export class Workspace {
     }
   }
   async run(t) {
+    const team=taskRoles(t)
     const ctl=new AbortController()
     const signal=ctl.signal
     this.active={id:t.id,controller:ctl}
@@ -390,23 +396,33 @@ export class Workspace {
     try {
       while(running(t.state)){
         const phase=t.state
-        const {name,next}=phases[phase]
-        const agent=phases[phase].agent==='agy'&&t.advisor==='claude'?'claude':phases[phase].agent
+        const agent=taskActor(t,phase),consultant=isProviderId(agent)
+        const name=consultant?'文字顾问':phases[phase].name
         const step={phase,items:[]}
         this.add(t,agent,'activity',name,'',{step})
         this.save(t,first)
         first=false
-        if(phase!=='execute')t.repo=await this.api.inspectRepo(t.cwd)
+        if(phase!=='execute'&&!consultant)t.repo=await this.api.inspectRepo(t.cwd)
         signal.throwIfAborted()
-        if(phase==='proposal') {
+        if(phase==='proposal'&&!consultant) {
           try{t.approval=approvalStamp(t.cwd,t.repo,await this.api.snapshot(t.cwd,'plan'))}
           catch{t.approval=null}
           if(!t.approval)this.add(t,'system','warning','无法核对工作区','可继续讨论。写入前请检查项目目录权限或缩小扫描范围，再选择「再讨论一轮」。')
         }
         signal.throwIfAborted()
         this.save(t)
-        const background=t.taskMemoryIds?.length?memoryPlan(this.rooms.memories(t),true,t.taskMemoryIds).text:''
-        const text=await this.api.runAgent({agent,phase,cwd:t.cwd,prompt:makePrompt(t,phase,background),signal,
+        let request
+        if(consultant){
+          const service=this.providers.get(agent)
+          check(service&&service.model===t.consultantModels[agent],'顾问已移除或模型已更换。选择「再讨论一轮」跳过剩余顾问。')
+          const prompt='你是任务的独立文字顾问。仅根据下方任务目标提供简短的中文建议，指出风险与验收标准。不要使用工具、联网、执行或假称已查看文件，不能授权任何操作。\n\n'+scrubApiText(t.goal,{cwd:t.cwd},[])
+          request={agent,phase:'round',model:service.model,access:privateAccess,prompt,signal}
+        }else{
+          const background=t.taskMemoryIds?.length?memoryPlan(this.rooms.memories(t),true,t.taskMemoryIds).text:''
+          request={agent,phase,cwd:t.cwd,prompt:makePrompt(t,phase,background),signal}
+          if(phase==='execute')request.execution={approved:true,executor:team.executor,root:t.cwd}
+        }
+        const text=await this.api.runAgent({...request,
           onEvent:event=>{
             if(signal.aborted || t.state!==phase) return
             if(phase==='review'&&event.evidence===true&&typeof event.readPath==='string'&&event.readPath){
@@ -423,7 +439,12 @@ export class Workspace {
         signal.throwIfAborted()
         check(typeof text==='string'&&text.trim(),'客户端没有返回完整回答。')
         const answer=redact(text).trim()
-        this.add(t,agent,'answer',name,answer,{phase})
+        this.add(t,agent,'answer',name,answer,{phase:consultant?'consult':phase})
+        if(consultant){
+          t.consultIndex++
+          this.save(t)
+          continue
+        }
         // A stop or crash during the second scan must not replay a successful writer.
         if(phase==='execute'){
           t.state='review'
@@ -433,10 +454,15 @@ export class Workspace {
         signal.throwIfAborted()
         if(phase==='review'){
           const warning=recordReviewEvidence(t,step)
-          if(warning)this.add(t,'system','warning','未确认直接读取文件',warning)
+          if(warning)this.add(t,'system','warning','未确认直接读取文件',people[agent]+' · '+warning,{reviewWarning:true})
+          if((t.reviewIndex??0)+1<team.reviewers.length){
+            t.reviewIndex=(t.reviewIndex??0)+1
+            this.save(t)
+            continue
+          }
         }
-        t.state=next
-        if(next==='review') this.send({type:'focus'})
+        t.state=phases[phase].next
+        if(t.state==='review') this.send({type:'focus'})
       }
       try{t.repo=await this.api.inspectRepo(t.cwd)}catch{}
     }catch(e) {
@@ -444,7 +470,9 @@ export class Workspace {
       t.retry=t.state
       t.state=signal.aborted?'stopped':'failed'
       const note=signal.aborted?'已按你的要求停止。':redact(e.message)
-      this.add(t,'system','warning',phases[t.retry].name+(signal.aborted?'已停止':'未完成'),note+(t.retry==='execute'?' 可能已有部分文件改动，重试前请核对。':''))
+      const interrupted=taskActor(t,t.retry)
+      const action=isProviderId(interrupted)?'文字顾问':phases[t.retry].name
+      this.add(t,'system','warning',action+(signal.aborted?'已停止':'未完成'),note+(t.retry==='execute'?' 可能已有部分文件改动，重试前请核对。':''),{reviewWarning:t.retry==='review'})
     }finally{
       this.active=null
       this.send({type:'busy',value:false})

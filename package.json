@@ -1,7 +1,7 @@
 {
   "name": "resonance-desktop",
-  "version": "4.2.1",
-  "description": "Windows desktop workspace for human-led discussions with CLI clients, custom APIs and local models",
+  "version": "4.3.0",
+  "description": "Windows desktop workspace for human-led discussions, approved tasks and independent reviews",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -13,7 +13,7 @@
   },
   "scripts": {
     "test": "node --no-warnings --test \"tests/*.test.mjs\"",
-    "test:ui": "node --no-warnings tests/ui.cjs && node --no-warnings tests/legacy-ui.cjs && node --no-warnings tests/projects-ui.cjs && node --no-warnings tests/research-ui.cjs && node --no-warnings tests/rich-ui.cjs && node --no-warnings tests/library-ui.cjs && node --no-warnings tests/modes-ui.cjs && node --no-warnings tests/updates-ui.cjs && node --no-warnings tests/members-ui.cjs && node --no-warnings tests/teams-ui.cjs && node --no-warnings tests/scope-ui.cjs && node --no-warnings tests/provider-teams-ui.cjs && node --no-warnings tests/providers-ui.cjs && node --no-warnings tests/draft-guards-ui.cjs"
+    "test:ui": "node --no-warnings tests/ui.cjs && node --no-warnings tests/legacy-ui.cjs && node --no-warnings tests/projects-ui.cjs && node --no-warnings tests/research-ui.cjs && node --no-warnings tests/rich-ui.cjs && node --no-warnings tests/library-ui.cjs && node --no-warnings tests/modes-ui.cjs && node --no-warnings tests/updates-ui.cjs && node --no-warnings tests/members-ui.cjs && node --no-warnings tests/teams-ui.cjs && node --no-warnings tests/scope-ui.cjs && node --no-warnings tests/provider-teams-ui.cjs && node --no-warnings tests/providers-ui.cjs && node --no-warnings tests/draft-guards-ui.cjs && node --no-warnings tests/task-team-ui.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

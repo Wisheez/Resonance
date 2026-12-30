@@ -8,6 +8,7 @@ param(
     [Parameter(ParameterSetName='Ship')][switch]$OfflineBuild,
     [Parameter(ParameterSetName='Ship')][switch]$RetryUnreleased,
     [Parameter(Mandatory,ParameterSetName='Resume')][switch]$Resume,
+    [Parameter(ParameterSetName='Ship')][Parameter(ParameterSetName='Resume')][Security.SecureString]$StatusToken,
     [ValidateRange(1,60)][int]$TimeoutMinutes=35
 )
 $ErrorActionPreference='Stop'
@@ -45,7 +46,11 @@ function Test-Tree {
     }
 }
 function Read-Public([string]$Resource){
-    return Invoke-RestMethod -Uri "$api/$Resource" -Headers @{'User-Agent'='Resonance-Maintainer';Accept='application/vnd.github+json'} -TimeoutSec 25 -MaximumRedirection 0
+    # Optional authenticated status queries are scoped to this repository on
+    # the GitHub API. Never export a token to builds, test processes or downloads.
+    $auth=@{}
+    if($StatusToken){$auth=@{Authentication='Bearer';Token=$StatusToken}}
+    return Invoke-RestMethod -Uri "$api/$Resource" -Headers @{'User-Agent'='Resonance-Maintainer';Accept='application/vnd.github+json';'Cache-Control'='no-cache'} -TimeoutSec 25 -MaximumRedirection 0 @auth
 }
 function Assert-Unreleased([string]$Version,[string]$Commit){
     if(Run-Git ls-remote --tags origin "refs/tags/v$Version"){throw 'Release tag already exists. Choose a new version.'}

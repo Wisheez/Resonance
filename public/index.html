@@ -18,11 +18,13 @@
 <link rel="stylesheet" href="teams.css?v=4.2">
 <link rel="stylesheet" href="memory.css?v=4.1">
 <link rel="stylesheet" href="providers.css?v=4.2">
+<link rel="stylesheet" href="task-team.css?v=4.3">
 <script defer src="marked.umd.js?v=17"></script>
 <script defer src="rich.js?v=4.2"></script>
 <script defer src="library.js?v=1"></script>
 <script defer src="providers.js?v=4.2.1"></script>
-<script defer src="members.js?v=4.2"></script>
+<script defer src="task-team.js?v=4.3"></script>
+<script defer src="members.js?v=4.3"></script>
 <script defer src="modes.js?v=4.2"></script>
 <script defer src="teams.js?v=4.2"></script>
 <script defer src="research.js?v=4.2"></script>
@@ -30,7 +32,7 @@
 <script defer src="room.js?v=4.2.1"></script>
 <script defer src="projects.js?v=4.2.1"></script>
 <script defer src="updates.js?v=1"></script>
-<script defer src="app.js?v=4.2.1"></script>
+<script defer src="app.js?v=4.3"></script>
 </head>
 <body>
 <aside id="rail" aria-label="工作区">
@@ -109,8 +111,13 @@
     <div id="welcome">
       <div class="wave" aria-hidden="true"></div>
       <h1>这次想一起完成什么？</h1>
-      <p class="intro" id="taskIntro">Antigravity 提出方案，Codex 回应。你批准后才会执行。</p>
-      <label class="task-advisor">提案与验收<select id="taskAdvisor" aria-label="提案与验收成员"><option value="agy">Antigravity</option><option value="claude">Claude Code</option></select></label>
+      <p class="intro" id="taskIntro">Antigravity 规划，Codex 复核。你批准后才会执行。</p>
+      <div id="taskTeamControls">
+        <label class="task-advisor" id="simpleAdvisor">提案与验收<select id="taskAdvisor" aria-label="提案与验收成员"><option value="agy">Antigravity</option><option value="claude">Claude Code</option></select></label>
+        <button id="taskTeamSetup" data-action="task-team"><i data-icon="sliders"></i><span>自定义分工</span></button>
+        <button id="taskTeamReset" data-action="task-reset" class="subtle" hidden>恢复双人</button>
+      </div>
+      <button id="taskConsultants" data-action="task-team" hidden></button>
       <div class="compose">
         <textarea id="goal" rows="3" maxlength="4500" aria-label="任务目标" placeholder="写下任务目标、限制条件和验收标准…"></textarea>
         <div class="bar">
@@ -125,9 +132,9 @@
         <label><input type="checkbox" id="taskInherit">本次任务带入已启用的项目记忆</label>
       </div>
       <div class="road">
-        <span><i data-icon="chat"></i>共同讨论</span><i data-icon="chevron"></i>
+        <span><i data-icon="chat"></i><span id="taskPlanLabel">Antigravity 规划</span></span><i data-icon="chevron"></i>
         <span><i data-icon="approve"></i>你来批准</span><i data-icon="chevron"></i>
-        <span><i data-icon="code"></i>Codex 执行</span><i data-icon="chevron"></i>
+        <span><i data-icon="code"></i><span id="executorLabel">Codex 执行</span></span><i data-icon="chevron"></i>
         <span><i data-icon="check"></i><span id="advisorLabel">Antigravity 验收</span></span>
       </div>
     </div>

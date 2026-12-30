@@ -56,7 +56,7 @@ function excerptText(files){
 
 // A previous CLI answer, a quoted passage, role or memory can echo a local path.
 // Strip local metadata from the complete outgoing text, including escaped variants.
-function scrubApiText(result,room,entries){
+export function scrubApiText(result,room,entries){
   const literals=new Set()
   const escape=value=>value.replace(/[.*+?^$()|[\]\\]/g,'\\$&')
   const remember=value=>{

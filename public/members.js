@@ -22,7 +22,7 @@ const Members=(()=>{
     return [...defaults.get(k)]
   }
   function selected(t){
-    if(t&&t.mode!=='room')return [t.advisor==='claude'?'claude':'agy','codex']
+    if(t&&t.mode!=='room')return TaskTeam.ids(t)
     return t?[...(stored(t.members)?t.members:legacy)]:preference(Room.currentFolder())
   }
   function remember(cwd,members){
@@ -34,12 +34,10 @@ const Members=(()=>{
   function setAdvisor(advisor){
     const select=$('taskAdvisor')
     select.value=advisor==='claude'?'claude':'agy'
-    $('advisorLabel').textContent=names[select.value]+' 验收'
-    $('taskIntro').textContent=names[select.value]+' 提出方案，Codex 回应。你批准后才会执行。'
-    if(!task&&!Room.visible())monitors()
+    TaskTeam.reset()
   }
   function visible(){
-    return task?selected(task):Room.visible()?selected():[$('taskAdvisor').value,'codex']
+    return task?selected(task):Room.visible()?selected():TaskTeam.ids(null)
   }
   function hero(){
     const members=selected()
