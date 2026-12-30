@@ -46,7 +46,7 @@ public static class ReleaseClientChecks
         return new JavaScriptSerializer().Serialize(new {
             url = Root + "/15", id = 15, assets_url = Root + "/15/assets",
             tag_name = "v" + Version, html_url = Web + "/tag/v" + Version,
-            body = "<b>Title</b>\u202E", draft = false, prerelease = false, assets = assets
+            body = "## <b>Title</b>\u202E\n<!-- resonance-release "+new string('a',40)+" "+new string('0',64)+" -->", draft = false, prerelease = false, assets = assets
         });
     }
     static void Copy(byte[] bytes,ReleaseInfo info)
@@ -102,6 +102,7 @@ public static class ReleaseClientChecks
         var info=manifest.Release;
         Assert(info.Version==Version && info.Size==bytes.Length && info.Sha256==digest,"release fields");
         Assert(!info.Notes.Contains("<") && !info.Notes.Contains("\u202e"),"notes must be inert text");
+        Assert(!info.Notes.Contains("resonance-release") && !info.Notes.Contains("## ") && info.Notes.Contains("Title"),"hide CI markers and heading syntax");
         ReleaseClient.VerifyChecksum(manifest,line);
         Copy(bytes,info);
         Staging(bytes,info);

@@ -56,6 +56,9 @@ public static class ReleaseClient
     static string PlainText(object raw)
     {
         string content = raw as string ?? "";
+        // The CI marker is for draft recovery, not part of the user-facing notes.
+        content = Regex.Replace(content, @"\s*<!-- resonance-release [0-9a-f]{40} [0-9a-f]{64} -->\s*\z", "");
+        content = Regex.Replace(content, @"(?m)^#{1,6} +", "").Replace("**", "");
         content = Regex.Replace(content, @"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F\u202A-\u202E\u2066-\u2069]", "");
         content = content.Replace('<', '＜').Replace('>', '＞').Trim();
         if (content.Length <= 4096) return content;

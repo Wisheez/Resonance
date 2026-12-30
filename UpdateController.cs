@@ -43,6 +43,7 @@ internal sealed class UpdateController : IDisposable
     void LoadQueued()
     {
         if(String.IsNullOrEmpty(state.Pending))return;
+        if(offered!=null&&offered.Version!=state.Pending)offered=null;
         stage="ready";progress=100;message="安装包已通过校验，下次正常启动时切换。";
     }
     void Poll()
@@ -128,6 +129,19 @@ internal sealed class UpdateController : IDisposable
                 Emit();return;
             }
             if(working||stage=="applying"){Emit();return;}
+            // The local maintainer command can stage a release between two timer ticks.
+            // Re-read the pointer before saving preferences or starting another check.
+            if(store!=null){
+                var fresh=store.Read();
+                var changed=fresh.Pending!=state.Pending;
+                state=fresh;
+                if(changed){
+                    LoadQueued();
+                    if(kind=="update.apply"||kind=="update.rollback"){
+                        message="本机版本状态已更新，请重新确认。";return;
+                    }
+                }
+            }
             working=true;
             try{
                 if(kind=="update.configure"&&store!=null&&state.Active==current){

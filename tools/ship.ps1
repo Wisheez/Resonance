@@ -117,9 +117,11 @@ try{
         Start-Sleep -Seconds 25
     }
     if(!$done){throw 'Run still pending. Use -Resume to check again, without creating a new commit.'}
-    Run-Git fetch --no-tags origin "refs/tags/$tag:refs/tags/$tag"
+    # Use an explicit refspec: PowerShell otherwise treats the colon as a variable scope.
+    Run-Git fetch --no-tags origin ('refs/tags/{0}:refs/tags/{0}' -f $tag)
+    if((Run-Git rev-parse "refs/tags/$tag") -cne $local){throw 'Local tag is not the tested commit.'}
     Write-Output "Published $($release.html_url)"
-    $install=& git config --local --get resonance.installRoot
+    $install=Run-Git config --local --default= --get resonance.installRoot
     if($install){ & "$PSScriptRoot/stage-update.ps1" -AppDir $install -Version $version }
     else {Write-Output 'No maintainer installation configured. Existing packaged apps will check their update policy.'}
 } finally { Pop-Location }

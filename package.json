@@ -1,6 +1,6 @@
 {
   "name": "resonance-desktop",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Windows desktop workspace for human-led discussions with Codex and Antigravity",
   "private": true,
   "license": "MIT",
