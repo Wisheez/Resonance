@@ -22,7 +22,8 @@ function fixture(t) {
   const deps = {
     detect: () => ({ agy: 'fake-agy', codex: 'fake-codex' }),
     inspectRepo: async cwd => ({ git: true, branch: 'main', root: cwd, dirty: 2, remote: 'org/project' }),
-    snapshot: async cwd => ({ sequence: snapshots.push(cwd) }),
+    // The original sequence counts execution reports, not the read-only planning baseline.
+    snapshot: async (cwd, phase) => phase==='plan'?{}:({ sequence: snapshots.push(cwd) }),
     changes: (before, after) => ({
       files: ['测量结果/表格.csv'],
       summary: '快照 ' + before.sequence + ' 至 ' + after.sequence + ' 发现文件变化。'
@@ -73,6 +74,18 @@ test('Claude Code 可独立提案和验收，写入仍须批准且只给 Codex',
   assert.deepEqual(c.calls.map(v=>v.agent),['claude','codex','codex','claude'])
   assert.ok(c.calls.every(v=>v.prompt.includes('Claude Code')&&!v.prompt.includes('Antigravity')))
   assert.equal(c.current().state,'reviewed')
+})
+
+test('回退后保留较新版任务历史，不能按旧版分工执行',async t=>{
+  const c=fixture(t)
+  await c.create()
+  const task=c.current()
+  task.flowVersion=999
+  c.ws.persist(task)
+  await c.act('execute',{confirmed:true})
+  assert.match(c.events.at(-1).message,/新版分工/)
+  assert.deepEqual(c.phases(),['proposal','response'])
+  assert.equal(c.current().goal,goal)
 })
 
 test('不允许通过任务参数把执行者也指定为验收者',async t=>{
@@ -147,7 +160,7 @@ test('讨论完整转发，审批前不得执行，进一步讨论也只进行�
 test('一次批准仅执行一次，自动唤醒独立验收并传递实际范围、答复及变更路径', async t => {
   const c = fixture(t)
   c.intercept = ({ phase, onEvent }) => {
-    if (phase === 'review') onEvent({ kind: 'activity', text: '阅读文件', evidence: true })
+    if (phase === 'review') onEvent({ kind: 'activity', text: '阅读文件', evidence: true,readPath:'测量结果/表格.csv' })
   }
   await c.create()
   await c.act('execute', { confirmed: true, text: '只生成一张表' })

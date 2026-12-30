@@ -204,6 +204,10 @@ test('timeouts and aborts settle pending requests and never retry',async t=>{
 
 test('invalid profiles and keys fail locally before sending any credentials',async t=>{
   const mock=await local(t)
+  for(const short of ['x','1234567']){
+    await assert.rejects(runProvider({profile:mock.profile(),prompt,key:short}),/8/)
+    await assert.rejects(listModels({profile:mock.profile(),key:short}),/8/)
+  }
   for(const invalid of ['any:cloud','q:4b-cloud','example/cloud','q:CLOUD']){
     await assert.rejects(runProvider({profile:mock.profile('ollama'),model:invalid,prompt}),/本地模型/)
   }

@@ -22,7 +22,7 @@ globalV6.addSubnet('2000::',3,'ipv6')
 const maxResponse=2*1024*1024
 const maxReply=64000
 const supportsText=part=>part&&typeof part.text==='string'
-const exposesKey=(value,key)=>key&&(key.length>=8?value.includes(key):value===key)
+const exposesKey=(value,key)=>key&&value.includes(key)
 const cloudModel=name=>/(?:^|[:/-])cloud(?:$|[:/-])/i.test(name)
 const cancelled=()=>new DOMException('本轮请求已停止。','AbortError')
 class ProviderError extends Error {}
@@ -93,10 +93,17 @@ function checkedLookup(hostname,options,callback){
     callback(null,record.address,record.family)
   })
 }
+// A credential must be safe to redact wherever a service might echo it.
+// Accept no credential on loopback rather than masking ordinary letters in answers.
+export function validateProviderKey(key){
+  requireThat(typeof key==='string'&&/^[!-~]{8,8192}$/.test(key),
+    'API 密钥须为 8 至 8192 个可见 ASCII 字符。请更换短密钥；无认证的本机服务请留空或移除旧密钥。')
+  return key
+}
 function endpoint(profile,key){
   const kind=profile?.kind,base=normalizeBaseUrl(profile?.baseUrl,kind)
   const local=loopbacks.has(new URL(base).hostname)
-  requireThat(typeof key==='string'&&key.length<=8192&&/^[\x21-\x7e]*$/.test(key),'API 密钥格式无效。')
+  if(key!=='')validateProviderKey(key)
   requireThat(local||key,'远程 API 需要密钥。')
   requireThat(!exposesKey(base,key),'请从 API 地址中移除密钥。')
   return {kind,base}
@@ -272,7 +279,7 @@ export async function runProvider({profile,key='',prompt,model,signal,onEvent=()
   requireThat(name&&!exposesKey(name,key),'请填写有效的模型 ID。')
   requireThat(kind!=='ollama'||!cloudModel(name),'本机 Ollama 仅支持本地模型。')
   requireThat(typeof prompt==='string'&&prompt.trim()&&prompt.length<=128000,'请填写有效且长度适当的讨论文本。')
-  const input=key.length>=8?prompt.replaceAll(key,'[已隐藏]'):prompt
+  const input=key?prompt.replaceAll(key,'[已隐藏]'):prompt
   const messages=[{role:'user',content:input}]
   const route={openai:'/chat/completions',responses:'/responses',anthropic:'/messages',ollama:'/api/chat'}[kind]
   const payload=kind==='responses'?{model:name,input,stream:false,store:false}:

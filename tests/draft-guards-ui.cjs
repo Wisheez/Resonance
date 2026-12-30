@@ -1,0 +1,152 @@
+'use strict'
+// Real page + isolated WebView mock. No credentials, network, applications or model requests.
+const {chromium}=require('playwright')
+const executablePath=require('./edge.cjs')()
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path')
+const base=path.resolve(process.env.RESONANCE_READ_PAGES||path.join(__dirname,'../public'))
+const A='D:\\研究项目\\甲',B='D:\\研究项目\\乙'
+const x='api_'+'a'.repeat(32),y='api_'+'b'.repeat(32)
+const profile=id=>({id,kind:'openai',baseUrl:id===x?'https://one.invalid/v1':'https://two.invalid/v1',name:'评审',model:'demo',hasKey:true})
+const clients={codex:true,agy:true,claude:true}
+const message=(id,who,text,more={})=>({id,who,text,round:1,kind:who==='me'?'user':'answer',at:Date.now(),title:'发言',...more})
+function room(members,rev=1){
+  return {id:'room:demo',cwd:A,project:'甲',title:'讨论',mode:'room',members,memberNames:{[x]:'评审',[y]:'评审'},
+    updated:Date.now(),state:'listening',rev,round:1,calls:[],memories:[],models:{},
+    entries:[message('q','me','初始问题',{target:'both'}),message('c','codex','回答'),
+      message('single','me','给一位成员的草稿',{target:'codex'}),
+      message('old','me','@评审 旧版评审意见',{target:x})]}
+}
+;(async()=>{
+  const browser=await chromium.launch({executablePath,headless:true,args:['--disable-background-networking','--disable-component-update','--no-first-run']})
+  const errors=[]
+  try{
+    const p=await browser.newPage({viewport:{width:1000,height:750},locale:'zh-CN',serviceWorkers:'block'})
+    p.setDefaultTimeout(4000)
+    p.on('pageerror',e=>errors.push(e.message))
+    p.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+    await p.route('**/*',r=>{
+      const u=new URL(r.request().url())
+      if(u.origin==='https://duo.local'&&u.pathname==='/favicon.ico')return r.fulfill({status:204})
+      const f=path.resolve(base,decodeURIComponent(u.pathname.slice(1)))
+      if(u.origin!=='https://duo.local'||!f.startsWith(base+path.sep)||!fs.existsSync(f)||!fs.statSync(f).isFile()){
+        errors.push('Blocked request '+u.pathname);return r.abort()
+      }
+      return r.fulfill({path:f})
+    })
+    await p.addInitScript(()=>{
+      window.chrome||={};window.posts=[]
+      window.chrome.webview={postMessage:m=>window.posts.push(structuredClone(m)),addEventListener:(_,f)=>window.pushDraft=m=>f({data:m})}
+    })
+    const push=m=>p.evaluate(data=>window.pushDraft(data),m)
+    const boot=async(id=x)=>{
+      await p.goto('https://duo.local/index.html')
+      await push({type:'init',clients:{...clients,[id]:true},providers:[profile(id)],tasks:[],busy:null})
+      await p.waitForSelector('#roomGoal')
+    }
+    const show=t=>push({type:'task',task:t,select:true,busy:null})
+    const click=a=>p.locator('[data-action="'+a+'"]:visible').first().click()
+    const value=id=>p.inputValue('#'+id)
+    const sent=type=>p.evaluate(t=>window.posts.filter(m=>m.type===t),type)
+    const last=async type=>(await sent(type)).at(-1)
+    const select=async(path,kind='r-pick',draft='')=>{
+      if(kind==='side')await p.click('#addProject')
+      else if(kind)await click(kind)
+      await push({type:'folder',path,draft})
+      const req=await last('inspect')
+      assert.equal(req.path,path)
+      await push({type:'project',request:req.request,cwd:path,repo:{git:false}})
+    }
+    const normal=room(['agy','codex',x])
+    await boot();await show(normal)
+    await p.fill('#roomText','定向草稿')
+    await p.selectOption('#rTarget','codex')
+    await boot();await show(normal)
+    assert.equal(await value('rTarget'),'codex')
+    assert.equal(await value('roomText'),'定向草稿')
+    await click('r-send')
+    assert.equal((await last('room.next')).target,'codex')
+    await boot();await show(normal)
+    await p.fill('#roomText','')
+    await p.click('#entry-single [data-action="r-revise"]')
+    assert.equal(await value('rTarget'),'codex')
+    await show(room(['agy',x],2))
+    assert.notEqual(await value('rTarget'),'both')
+    await click('r-send')
+    assert.equal((await sent('room.next')).length,0)
+    await p.selectOption('#rTarget','agy')
+    await click('r-send')
+    assert.equal((await last('room.next')).target,'agy')
+    await boot();await show(normal)
+    await p.selectOption('#rTarget','both')
+    await p.fill('#roomText','@评审 只有原成员可见')
+    const swapped=room(['agy','codex',y],3)
+    await boot(y);await show(swapped)
+    await p.locator('#roomText').press('Control+Enter')
+    assert.match(await p.locator('#modal').innerText(),/重新确认接收人/)
+    await click('dismiss')
+    assert.equal((await sent('room.next')).length,0)
+    await p.fill('#roomText','')
+    await p.click('#entry-old [data-action="r-revise"]')
+    await click('r-send');await click('accept')
+    assert.equal((await sent('room.next')).length,1)
+    // Summary redo checks the scope used originally and the current permissions.
+    const changed=room(['agy','codex',y],4)
+    changed.access={codex:{history:false},agy:{history:true},[y]:{history:true}}
+    changed.entries.push(message('ss','me','总结',{access:{agy:{history:false},codex:{history:true}}}),
+      message('s1','agy','旧总结',{source:'ss',kind:'summary'}),message('s2','codex','另一个总结',{source:'ss',kind:'summary'}),
+      message('s3',y,'缺少原授权的旧总结',{source:'ss',kind:'summary'}))
+    await boot(y);await show(changed)
+    assert.equal(await p.locator('#entry-s1 [data-action=r-redo],#entry-s2 [data-action=r-redo],#entry-s3 [data-action=r-redo]').count(),0)
+    await click('r-summary')
+    assert.ok(await p.isDisabled('#modal footer [data-action=accept]'))
+    await click('dismiss')
+    await p.evaluate(()=>localStorage.clear())
+    await boot()
+    await p.fill('#roomGoal','首次关联保留讨论草稿')
+    await select(A)
+    assert.equal(await value('roomGoal'),'首次关联保留讨论草稿')
+    await p.uncheck('#kbHomeCheck')
+    await p.fill('#projectName','甲名称')
+    await click('r-file')
+    await push({type:'pickedFiles',paths:[A+'\\资料.txt']})
+    await select(B)
+    assert.equal(await value('roomGoal'),'')
+    assert.equal(await value('projectName'),'')
+    assert.equal(await p.locator('#startFiles button').count(),0)
+    assert.equal(await p.isChecked('#kbHomeCheck'),true)
+    await p.fill('#roomGoal','乙讨论内容')
+    await select(A,'side')
+    assert.equal(await value('roomGoal'),'首次关联保留讨论草稿')
+    assert.equal(await value('projectName'),'甲名称')
+    assert.equal(await p.locator('#startFiles button').count(),1)
+    assert.equal(await p.isChecked('#kbHomeCheck'),false)
+    await click('r-unlink')
+    assert.equal(await value('roomGoal'),'')
+    assert.equal(await p.locator('#startFiles button').count(),0)
+    await boot()
+    await select(A)
+    assert.equal(await value('roomGoal'),'首次关联保留讨论草稿')
+    assert.equal(await p.isChecked('#kbHomeCheck'),false)
+    await click('r-create')
+    assert.equal((await last('room.create')).memoryEnabled,false)
+    await click('new')
+    await p.fill('#goal','首次关联保留任务草稿')
+    await select(A,'pick')
+    assert.equal(await value('goal'),'首次关联保留任务草稿')
+    await p.check('#taskInherit')
+    await select(B,'pick')
+    assert.equal(await value('goal'),'')
+    assert.equal(await p.isChecked('#taskInherit'),false)
+    await p.fill('#goal','乙任务')
+    await select(A,'pick')
+    assert.equal(await value('goal'),'首次关联保留任务草稿')
+    assert.equal(await p.isChecked('#taskInherit'),true)
+    await boot()
+    await click('new');await select(B,'pick')
+    assert.equal(await value('goal'),'乙任务')
+    assert.equal(await p.isChecked('#taskInherit'),false)
+    assert.deepEqual(errors,[])
+    console.log('PASS · restored target, revised target, removed member, same-name replacement, summary scope, folder isolation, task and room memory preferences')
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

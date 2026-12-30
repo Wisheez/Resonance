@@ -22,17 +22,33 @@ const Session=(()=>{
     const key=inputKey(el)
     if(!key)return
     const text=el.value
-    save('draft.'+key,text.trim()&&!sensitive.test(text)?text:null)
+    const meta=el.id==='goal'?{memory:$('taskInherit').checked}:
+      el.id==='roomText'||el.id==='roomGoal'?Room.draftInfo(el):{}
+    save('draft.'+key,text.trim()&&!sensitive.test(text)?{text,...meta}:null)
+  }
+  function readDraft(key){
+    const value=get('draft.'+key,null)
+    // Pre-4.2.1 drafts only had text. Never assume the intended audience of a legacy reply.
+    if(typeof value==='string')return {text:value,legacy:true}
+    return typeof value?.text==='string'?value:null
   }
   function restore(el){
     if(!el||el.value)return
     const key=inputKey(el)
     if(!key)return
-    const v=get('draft.'+key,'')
-    if(typeof v==='string'&&v)el.value=v.slice(0,el.maxLength)
+    const v=readDraft(key)
+    if(!v)return
+    el.value=v.text.slice(0,el.maxLength)
+    if(el.id==='goal')$('taskInherit').checked=v.memory===true
+    if(el.id==='roomGoal'||el.id==='roomText')Room.restoreInfo(el,v)
   }
   function clear(id){save('draft.'+id,null)}
   document.addEventListener('input',e=>{if(e.target.matches?.('textarea'))remember(e.target)})
+  document.addEventListener('change',e=>{
+    if(e.target.id==='taskInherit')remember($('goal'))
+    if(e.target.id==='kbHomeCheck')remember($('roomGoal'))
+    if(e.target.id==='rTarget')remember($('roomText'))
+  })
   function close(){$('modal').close();dialogAction=null}
   function options(id){
     const t=tasks.find(x=>x.id===id)
@@ -83,5 +99,5 @@ const Session=(()=>{
       send('open',{id})
     }
   }
-  return {act,visible,order,remember,restore,clear,pinned}
+  return {act,visible,order,remember,restore,clear,pinned,readDraft}
 })()

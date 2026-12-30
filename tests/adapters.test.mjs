@@ -202,7 +202,7 @@ test('Antigravity requires successful result and never exposes intermediate delt
   close([
     { event: 'init', init: { tools: ['HIDDEN'] } },
     { event: 'step_update', step_update: { step_type: 'user_input', step_index: 0, state: 'DONE', text_delta: 'HIDDEN' } },
-    { event: 'step_update', step_update: { step_type: 'tool', tool_name: 'view_file', step_index: 1, state: 'ACTIVE', tool_info: 'HIDDEN' } },
+    { event: 'step_update', step_update: { step_type: 'tool', tool_name: 'view_file', step_index: 1, state: 'ACTIVE', tool_info: {parameters:{AbsolutePath:path.join(cwd,'report.md')}} } },
     { event: 'step_update', step_update: { step_type: 'tool', tool_name: 'view_file', step_index: 1, state: 'DONE', tool_info: 'HIDDEN' } },
     { event: 'step_update', step_update: { step_type: 'tool', tool_name: 'view_file', step_index: 1, state: 'DONE', tool_info: 'HIDDEN' } },
     { event: 'step_update', step_update: { step_type: 'tool', tool_name: 'grep_search', step_index: 2, state: 'DONE', tool_info: { error: 'HIDDEN' } } },
@@ -212,9 +212,25 @@ test('Antigravity requires successful result and never exposes intermediate delt
     result,
   ])
   assert.equal(await task, '通过。')
-  assert.deepEqual(events.filter(e => e.evidence), [{ kind: 'activity', text: '阅读文件完成', evidence: true }])
+  assert.deepEqual(events.filter(e => e.evidence), [{ kind: 'activity', text: '阅读文件完成 · report.md', evidence: true,readPath:'report.md' }])
   assert.equal(events.filter(e => e.text === '整理回复').length, 1)
   assert.doesNotMatch(JSON.stringify(events), /HIDDEN/)
+})
+
+test('search-only, unnamed, failed and unrelated external reads are never direct review evidence',async t=>{
+  const {close}=fixture(t),events=[]
+  const task=runAgent({...base,agent:'agy',phase:'review',onEvent:e=>events.push(e)})
+  const step=(step_index,tool_name,Path,success=true)=>({
+    step_update:{step_index,tool_name,step_type:'tool',state:'DONE',tool_info:{success,parameters:{Path}}}
+  })
+  close([
+    step(1,'grep','file.txt'),step(2,'grep_search','file.txt'),step(3,'find_by_name','file.txt'),
+    step(4,'codebase_search','file.txt'),step(5,'view_file',undefined),step(6,'read_file','file.txt',false),
+    step(7,'read',path.join(cwd,'..','HIDDEN.txt')),step(8,'read_file','result.txt'),result
+  ])
+  await task
+  assert.deepEqual(events.filter(e=>e.evidence).map(e=>e.readPath),['result.txt'])
+  assert.doesNotMatch(JSON.stringify(events),/HIDDEN/)
 })
 
 test('partial, empty, unsuccessful, failed and interrupted outputs never count as success', async t => {

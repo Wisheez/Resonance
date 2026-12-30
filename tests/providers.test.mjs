@@ -321,14 +321,17 @@ test('invalid stored rows are ignored without affecting valid profiles',t=>{
   assert.deepEqual(r.list(),[good])
 })
 
-test('short local credentials can share a substring with a model without becoming an exposed model or reply',async t=>{
-  const key=secret().slice(0,6)
-  const model='fixture-'+key+'-test'
+test('short placeholders cannot damage formulas, and credentials never appear in model lists or replies',async t=>{
+  const key=secret().slice(0,8)
+  const model='fixture-model'
+  const formula='函数 y = 2x + 1，取 x = 5 时 y = 11。'
+  let requests=0
   const localServer=createServer((request,response)=>{
+    requests++
     request.resume()
     response.writeHead(200,{'Content-Type':'application/json'})
-    response.end(JSON.stringify(request.method==='GET'?{data:[{id:key},{id:model}]}:
-      {choices:[{finish_reason:'stop',message:{role:'assistant',content:'已完成 '+key}}]}))
+    response.end(JSON.stringify(request.method==='GET'?{data:[{id:key},{id:model+'-'+key},{id:model}]}:
+      {choices:[{finish_reason:'stop',message:{role:'assistant',content:formula+' '+key}}]}))
   })
   localServer.listen(0,'127.0.0.1')
   await once(localServer,'listening')
@@ -336,12 +339,57 @@ test('short local credentials can share a substring with a model without becomin
   const registry=new ProviderRegistry(':memory:',{protect:fake().deps.protect})
   t.after(()=>registry.close())
   const profile={...meta,model,baseUrl:'http://127.0.0.1:'+localServer.address().port+'/v1'}
+  for(const short of ['x','1234567']){
+    assert.throws(()=>save(registry,profile,short),/8/)
+    await assert.rejects(registry.models({profile,key:short}),/8/)
+  }
+  assert.equal(requests,0)
   const p=save(registry,profile,key)
   const names=await registry.models({id:p.id,profile})
   assert.ok(names.length===1&&names[0]===model)
   const text=await registry.run({...authz,agent:p.id})
-  assert.ok(text.includes('已完成'))
+  assert.ok(text.includes(formula))
   checkSafe(text,key)
+})
+
+test('legacy short credentials remain editable by ID but cannot be reused, listed as models or sent',async t=>{
+  let r
+  const {file}=storage(t,()=>r?.close())
+  const f=fake()
+  const first=new ProviderRegistry(file,f.deps)
+  const db=first.database()
+  const rows=[local,meta].map(profile=>{
+    const row={...profile,id:'api_'+secret()}
+    const sealed=f.deps.protect('seal',row,'x')
+    db.prepare('INSERT INTO endpoints VALUES(?,?,?,?,?,?)').run(row.id,row.name,row.kind,row.baseUrl,row.model,sealed)
+    return row
+  })
+  first.close()
+  r=new ProviderRegistry(file,f.deps)
+  for(const row of rows){
+    const {id}=row
+    assert.equal(r.get(id).hasKey,true)
+    await assert.rejects(r.run({...authz,agent:id}),/8/)
+    await assert.rejects(r.models({id,profile:row}),/8/)
+    assert.throws(()=>save(r,row,'',id),/8/)
+    assert.equal(r.get(id).id,id)
+  }
+  assert.equal(f.lists.length+f.calls.length,0)
+  const [machine,remote]=rows
+  const cleared=r.save({id:machine.id,profile:machine,confirmed:true,forgetKey:true})
+  assert.equal(cleared.id,machine.id)
+  assert.equal(cleared.hasKey,false)
+  assert.throws(()=>r.save({id:remote.id,profile:remote,confirmed:true,forgetKey:true}),/密钥/)
+  const replacement=secret()
+  const fixed=save(r,{...remote,model:'updated:model'},replacement,remote.id)
+  assert.equal(fixed.id,remote.id)
+  r.close()
+  r=new ProviderRegistry(file,f.deps)
+  await r.run({...authz,agent:machine.id})
+  assert.equal(f.calls.at(-1).key,'')
+  await r.run({...authz,agent:remote.id})
+  assert.ok(f.calls.at(-1).key===replacement)
+  checkSafe(r.list(),replacement,fixtureToken)
 })
 
 const dpapiAvailable=process.platform==='win32'&&existsSync(path.join(import.meta.dirname,'..','runtime','ProviderVault.exe'))

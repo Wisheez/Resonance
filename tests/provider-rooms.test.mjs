@@ -83,6 +83,79 @@ function noFiles(prompt){
   assert.doesNotMatch(prompt,/private-filename|private-image|service-room-|local-project-private|image\/png|unreachable\.invalid|PRIVATE_DISPLAY/i)
 }
 
+test('scientific terms matching a project label survive API redaction while real paths and filenames do not',async t=>{
+  const x=mock(t)
+  const folder=path.join(x.project,'TOC')
+  mkdirSync(folder)
+  const question='如何用测井预测 TOC？比较 TOC 与自然伽马，以及 Stock 的拼写。'
+  await x.send('room.create',{path:folder,members:[a],text:question})
+  assert.ok(x.calls.at(-1).prompt.includes(question))
+  await x.start({project:'TOC',members:['codex',a],access:{[a]:all},files:[x.file],text:question})
+  const first=x.calls.at(-1).prompt
+  assert.ok(first.includes(question))
+  noFiles(first)
+  await x.send('room.next',{text:'对比 toc 与 TOC\n项目 · TOC\n'+x.file+'\n'+path.join(x.project,'unlisted-private.txt'),target:a})
+  const follow=x.calls.at(-1).prompt
+  assert.ok(follow.includes(question))
+  assert.match(follow,/对比 toc 与 TOC/)
+  assert.doesNotMatch(follow,/项目 · TOC/)
+  assert.doesNotMatch(follow,/unlisted-private/)
+  noFiles(follow)
+})
+
+test('summaries require history at creation, redo and retry, without replacing valid earlier summaries',async t=>{
+  const x=mock(t)
+  await x.start()
+  await x.reject('room.summary',{target:a},/历史/)
+  await x.send('room.settings',{access:{[a]:all}})
+  const stage=await x.send('room.summary',{target:a})
+  const summary=stage.entries.find(e=>e.kind==='summary')
+  assert.ok(summary)
+  await x.send('room.settings',{access:{[a]:off}})
+  const before=x.room
+  await x.reject('room.redo',{entry:summary.id},/历史/)
+  x.restart()
+  const unchanged=await x.send('ready')
+  assert.equal(unchanged.rev,before.rev)
+  assert.ok(!unchanged.entries.find(e=>e.id===summary.id).superseded)
+  await x.send('room.settings',{access:{[a]:all}})
+  x.bad.add(a)
+  const failed=await x.send('room.redo',{entry:summary.id})
+  assert.equal(failed.state,'halted')
+  await x.send('room.settings',{access:{[a]:off}})
+  await x.reject('room.retry',{},/历史/)
+  await x.send('room.settings',{access:{[a]:all}})
+  const retried=await x.send('room.retry')
+  assert.equal(retried.state,'listening')
+  assert.ok(retried.entries.find(e=>e.id===summary.id).superseded)
+  assert.match(x.calls.at(-1).prompt,/OPENING_ONLY/)
+})
+
+test('a current history grant cannot widen the original summary scope on old rows',async t=>{
+  const x=mock(t)
+  await x.start({members:[a,'codex'],access:{[a]:all}})
+  const r=await x.send('room.summary',{target:a})
+  const summary=r.entries.find(e=>e.kind==='summary')
+  const source=r.entries.find(e=>e.id===summary.source)
+  const persist=()=>x.kb.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify(r),r.id)
+  delete summary.requestType
+  source.access[a]=off
+  persist()
+  await x.reject('room.redo',{entry:summary.id},/历史/)
+  delete source.access
+  persist()
+  await x.reject('room.redo',{entry:summary.id},/历史/)
+  const next=await x.send('room.summary',{target:'codex'})
+  const cli=next.entries.find(e=>e.kind==='summary'&&e.who==='codex')
+  delete cli.requestType
+  delete next.entries.find(e=>e.id===cli.source).access
+  x.kb.db.prepare('UPDATE rooms SET data=? WHERE id=?').run(JSON.stringify(next),next.id)
+  await x.send('room.redo',{entry:cli.id})
+  assert.equal(x.calls.at(-1).agent,'codex')
+  await x.send('room.settings',{access:{codex:{history:false}}})
+  await x.reject('room.summary',{target:'codex'},/历史/)
+})
+
 test('dynamic IDs and default-deny permissions retain the three legacy defaults',()=>{
   assert.deepEqual(agentIds,['agy','codex','claude'])
   assert.ok(isAgentId('codex')&&isAgentId(a)&&isProviderId(a)&&!isProviderId('agy'))

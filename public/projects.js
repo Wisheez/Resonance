@@ -8,7 +8,6 @@ const Projects=(()=>{
   const independent=t=>t.mode==='room'&&!!t.standalone
   const roots=new Map(), folded=new Set(), filed=new Map()
   let picking=false,request=null,serial=0,folderMenu=null,items=new Map(),lastSelected=null
-  const taskDrafts=new Map()
   function load(){
     try{
       const data=JSON.parse(localStorage.getItem(storageKey)||'{}')
@@ -132,13 +131,7 @@ const Projects=(()=>{
     if(kind==='task'){
       if(pendingProject){pendingProject=false;requested++}
       showStart=false
-      const old=keyOf(project?.cwd)
-      if(old!==key){
-        taskDrafts.set(old,$('goal').value)
-        $('goal').value=taskDrafts.get(key)||''
-        taskDrafts.delete(key)
-      }
-      project=m
+      switchTaskProject(m)
       home()
     }else Room.forProject(m)
     focusGroup(key)
@@ -234,7 +227,7 @@ const Projects=(()=>{
         if(tasks.some(t=>keyOf(t.cwd)===g.key||filed.get(t.id)===g.key))return
         roots.delete(g.key);folded.delete(g.key);save()
         if(!task&&Room.visible()&&keyOf(Room.currentFolder())===g.key)Room.forProject(null)
-        if(!task&&!Room.visible()&&keyOf(project?.cwd)===g.key){project=null;refreshHome()}
+        if(!task&&!Room.visible()&&keyOf(project?.cwd)===g.key){switchTaskProject(null);refreshHome()}
         render()
       },'移除')
     }

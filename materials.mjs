@@ -3,7 +3,7 @@ import path from 'node:path'
 import { redact } from './adapters.mjs'
 import { createHash } from 'node:crypto'
 import { speakerName } from './discussion.mjs'
-import { isAgentId } from './modes.mjs'
+import { isAgentId, isProviderId } from './modes.mjs'
 import { officePreview, wordArchive } from './office.mjs'
 import { pdfPreview } from './pdf-preview.mjs'
 
@@ -120,7 +120,8 @@ export function prepareMaterials(cwd, paths = []) {
   }
 }
 
-const visible = e => e && !e.superseded && !e.private && !e.hidden && e.shareable !== false
+const publicEntry = e => e && !e.private && !e.hidden && e.shareable !== false
+const visible = e => publicEntry(e) && !e.superseded
 const pad = n => String(n).padStart(2, '0')
 function date(ms, short = false) {
   if (!Number.isFinite(ms)) return ''
@@ -138,13 +139,27 @@ function minutes(t) {
     return value.replace(/(?<!\w)(?:(?:file:\/\/\/)?[a-z]:[\\/](?![\\/])|\\\\(?=[^\s\\]+\\))(?:[^\r\n\t:"'“”<>，。；！？、[\]()]{0,768}[\\/])?[^\s"'“”<>，。；！？、[\]()]*/gi, '[本地路径已隐藏]')
   }
   const line = s => clean(s).replace(/\s+/g, ' ')
-  const speaker = entry => line(speakerName(entry.who,entry.memberNames,t.memberNames))
   const rows = []
   const add = (style, text, extra) => { if (text) rows.push({ style, text, ...extra }) }
-  const entries = t.entries.filter(e => visible(e) &&
-    (e.kind === 'summary' || (e.kind === 'user' && e.who === 'me') ||
-      (e.kind === 'answer' && isAgentId(e.who))))
-  const ids = new Set(entries.map(e => e.id))
+  // Only public, attributable entries can be quoted. A redo replaces the
+  // stand-alone answer but does not retract an earlier public quotation.
+  const sources = t.entries.filter(e => publicEntry(e) &&
+    (e.kind === 'user' && e.who === 'me' || ['summary','answer'].includes(e.kind) && isAgentId(e.who)))
+  const entries = sources.filter(visible)
+  const byId = new Map(sources.filter(e=>e.id).map(e=>[e.id,e]))
+  const aliases = new Map()
+  const name = (id,entry) => line(speakerName(id,entry.memberNames,t.memberNames))
+  for(const e of sources)for(const id of [e.who,e.target]){
+    if(!isProviderId(id))continue
+    const key=name(id,e).toLowerCase()
+    if(!aliases.has(key))aliases.set(key,new Set())
+    aliases.get(key).add(id)
+  }
+  const speaker = (entry,id=entry.who) => {
+    const label=name(id,entry)
+    const ids=aliases.get(label.toLowerCase())
+    return ids?.size>1&&ids.has(id)?label+'（连接 '+([...ids].indexOf(id)+1)+'）':label
+  }
   const topic = line(t.title)
   add('Title', topic ? '讨论纪要　' + topic : '讨论纪要')
   const project = line(t.project) || line(t.cwd ? path.basename(t.cwd) : '')
@@ -171,9 +186,13 @@ function minutes(t) {
     const title = line(e.title)
     const author = speaker(e)
     const type = e.kind === 'summary' ? '阶段总结' : (title !== author && title !== '主持人发言' ? title : '')
-    add('Speaker', [author, type, date(e.at, true), label].filter(Boolean).join('　'), label ? { id } : {})
-    if (visible(e.quote) && (!e.quote.id || ids.has(e.quote.id)) && e.quote.kind !== 'activity' && e.quote.text)
-      add('Citation', '引用' + speaker(e.quote) + '的发言　' + clean(e.quote.text))
+    const directed=e.who==='me'&&isAgentId(e.target)?'@'+speaker(e,e.target):''
+    add('Speaker', [author, directed, type, date(e.at, true), label].filter(Boolean).join('　'), label ? { id } : {})
+    const q=e.quote, original=byId.get(q?.id)
+    if (visible(q) && (!q.id || original && original.who===q.who) && q.kind !== 'activity' && q.text) {
+      const changed=original?.superseded?'（原答复已更新）':''
+      add('Citation', '引用' + speaker(original||q) + '的发言' + changed + '　' + clean(q.text))
+    }
     add('Normal', clean(e.text))
     if(e.registry)add('Citation','Crossref 登记信息　'+clean(e.registry))
     const files = (e.files ?? []).filter(visible).map(f => line(f.name).split(/[\\/]/).at(-1)).filter(Boolean)

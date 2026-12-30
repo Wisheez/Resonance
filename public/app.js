@@ -162,14 +162,36 @@ function repoLabel(r){
   if(!r.git)return r.dirty===-1?'无法读取仓库信息':'本地文件夹'
   return [r.remote||'本地仓库',r.branch,r.dirty<0?'变更数量未知':r.dirty?r.dirty+' 个待提交路径':'工作区干净'].join('  ·  ')
 }
+const taskDrafts=new Map()
+let pendingTaskDraft=''
+function switchTaskProject(next,{carry=false,draft=''}={}){
+  const old=Projects.keyOf(project?.cwd),key=Projects.keyOf(next?.cwd)
+  const field=$('goal'),memory=$('taskInherit')
+  if(old!==key){
+    const previous={text:field.value,memory:memory.checked}
+    const saved=taskDrafts.get(key)||Session.readDraft('new-task:'+key)
+    const move=carry&&!project&&next&&!draft&&previous.text&&!saved?.text
+    if(move)Session.clear('new-task:'+old)
+    else taskDrafts.set(old,previous)
+    const selected=move?previous:saved
+    taskDrafts.delete(key)
+    field.value=selected?.text||''
+    memory.checked=!!next&&selected?.memory===true
+  }
+  project=next
+  if(draft){field.value=draft.slice(0,4500);memory.checked=false}
+  Session.remember(field)
+}
 function selectProject(path,draft='',replace=false){
   Research.close()
   if(!path)return
-  if(draft&&!replace&&$('goal').value.trim()&&$('goal').value!==draft)
+  const dest=Projects.keyOf(path)
+  const existing=dest===Projects.keyOf(project?.cwd)?$('goal').value:
+    (taskDrafts.get(dest)||Session.readDraft('new-task:'+dest))?.text||''
+  if(draft&&!replace&&existing.trim()&&existing!==draft)
     return modal('替换未发送的任务草稿？','<p>已有任务内容尚未发送。取消会保留原草稿。</p><p class="pathname">'+esc(path)+'</p><p>'+esc(draft.slice(0,260))+'</p>',()=>selectProject(path,draft,true),'替换草稿')
-  if(task||Room.visible())home()
-  if(draft)$('goal').value=draft.slice(0,4500)
-  project=null
+  if(!draft&&(task||Room.visible()))home()
+  pendingTaskDraft=draft
   pendingProject=true
   send('inspect',{path,request:++requested})
   refreshHome()
@@ -178,9 +200,8 @@ const previousTask=()=>tasks.find(t=>t.mode!=='room')
 function refreshHome(){
   if(!task&&!Room.visible())Session.restore($('goal'))
   $('kbTask').hidden=!project
-  if($('taskInherit').dataset.scope!==Projects.keyOf(project?.cwd)){
-    $('taskInherit').dataset.scope=Projects.keyOf(project?.cwd);$('taskInherit').checked=false
-  }
+  $('goal').readOnly=pendingProject
+  $('taskInherit').disabled=pendingProject
   $('picker').querySelector('span').textContent=pendingProject?'正在检查…':project?lastPart(project.cwd):'选择项目文件夹'
   $('picker').title=project?.cwd||''
   $('picker').className=project?'selected':''
@@ -273,10 +294,15 @@ function tick(){
 }
 setInterval(tick,1000)
 function exportText(){
-  return '# '+task.title+'\n\n项目　'+task.cwd+'\n\n'+repoLabel(task.repo)+'\n\n'+task.entries.map(e=>{
+  const bodyText='# '+task.title+'\n\n项目　'+lastPart(task.cwd)+'\n\n'+repoLabel(task.repo)+'\n\n'+task.entries.map(e=>{
     const body=e.kind==='activity'?e.step.items.map(l=>'- '+date(l.at)+'　'+l.text).join('\n'):e.text
     return '## 第 '+e.round+' 轮 · '+names[e.who]+' · '+e.title+'\n\n'+date(e.at)+'\n\n'+body+(e.files?.length?'\n\n'+e.files.map(f=>'- '+f).join('\n'):'')
   }).join('\n\n')
+  const escape=s=>s.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\$&')
+  return bodyText
+    .replace(new RegExp(escape(task.cwd).replaceAll('\\\\','[\\\\/]')+'(?=[\\\\/\\s，。；、！？"\\x27]|$)','gi'),'.')
+    .replace(/(?<!\w)(?:(?:file:\/\/\/)?[a-z]:[\\/](?![\\/])|\\\\(?=[^\s\\]+\\))[^\r\n\t"<>\u3000，。；！？、]*/gi,'[本地路径已隐藏]')
+    .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('![','!\\[')
 }
 function create(){
   const text=$('goal').value.trim()
@@ -368,9 +394,12 @@ function receive({data:m}){
     selectProject(m.path,m.draft)
   }
   if(m.type==='project'&&m.request===requested){
-    project=m
     pendingProject=false
-    refreshHome()
+    const incoming=pendingTaskDraft
+    pendingTaskDraft=''
+    switchTaskProject(m,{carry:true,draft:incoming})
+    if(incoming&&(task||Room.visible()))home()
+    else refreshHome()
     if(showStart){showStart=false;toast('项目已选好。核对后点击「开始讨论」。')}
     if(!task&&!Room.visible())$('goal').focus()
   }
@@ -406,7 +435,7 @@ function receive({data:m}){
   }
   if(m.type==='saved'&&m.path)toast('已导出至 '+m.path)
   if(m.type==='error'){
-    if(m.request===requested){pendingProject=false;showStart=false}
+    if(m.request===requested){pendingProject=false;pendingTaskDraft='';showStart=false}
     refreshHome()
     toast(m.message)
   }

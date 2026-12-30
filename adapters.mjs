@@ -256,6 +256,14 @@ function checkReportedTool(agent,name,access){
 }
 
 function transcript(agent, emit, cwd, round, access) {
+  // Only a completed, named direct read inside the selected project can
+  // corroborate a review. Search results and directory listings are not reads.
+  function readPath(value) {
+    if(typeof value!=='string'||!value||/[\r\n\t\0]/.test(value))return ''
+    const relative=path.relative(cwd,path.resolve(cwd,value))
+    if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative)||redact(relative)!==relative)return ''
+    return relative.split(path.sep).join('/')
+  }
   function localFile(value) {
     if(typeof value!=='string'||!value||value.includes('\0')) return ''
     const relative=path.relative(cwd,path.resolve(cwd,value))
@@ -341,15 +349,16 @@ function transcript(agent, emit, cwd, round, access) {
           }
           if (item.name==='EndConversation')continue
           const file=item.name==='Read'?localFile(item.input?.file_path):''
+          const target=item.name==='Read'?readPath(item.input?.file_path):''
           const label=item.name==='Read'?'阅读文件':'搜索项目'
-          if(typeof item.id==='string'&&item.id)reads.set(item.id,{label,file})
+          if(typeof item.id==='string'&&item.id)reads.set(item.id,{label,file,target})
           activity('正在'+label+file)
         }
         if (event.type === 'user' && item?.type === 'tool_result' && reads.has(item.tool_use_id)) {
-          const {label,file}=reads.get(item.tool_use_id)
+          const {label,file,target}=reads.get(item.tool_use_id)
           reads.delete(item.tool_use_id)
           if(item.is_error || event.tool_use_result?.is_error)activity(label+'未成功')
-          else emit({kind:'activity',text:label+'完成'+file,evidence:Boolean(file)})
+          else emit({kind:'activity',text:label+'完成'+file,evidence:Boolean(target),...(target?{readPath:target}:{})})
         }
       }
     }
@@ -385,14 +394,21 @@ function transcript(agent, emit, cwd, round, access) {
         const name = String(step.tool_name || '').replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase()
         const label = toolActivity(name) || '调用工具'
         const info = step.tool_info
-        if (step.state === 'ACTIVE') activity('正在' + label)
+        const params=info?.parameters
+        const direct=['view_file','read','read_file'].includes(name)
+        const supplied=params?.Path??params?.path??params?.AbsolutePath??params?.absolute_path??params?.file_path??params?.FilePath
+        if (step.state === 'ACTIVE') {
+          if(direct&&Number.isInteger(step.step_index))reads.set(step.step_index,readPath(supplied))
+          activity('正在' + label)
+        }
         else if (step.state !== 'DONE' || step.error || info?.error || info?.is_error || info?.success === false) {
+          reads.delete(step.step_index)
           activity(label + '未成功')
         } else {
-          // A completed read/search is an observable event, not proof that all deliverables were verified.
-          const evidence = ['view_file', 'read', 'read_file', 'grep', 'grep_search', 'codebase_search', 'find_by_name'].includes(name)
-          const file=evidence?localFile(info?.parameters?.Path||info?.parameters?.path):''
-          emit({ kind: 'activity', text: label + '完成' + file, evidence })
+          const target=direct?(supplied==null?reads.get(step.step_index):readPath(supplied)):''
+          reads.delete(step.step_index)
+          emit({kind:'activity',text:label+'完成'+(target?localFile(target):''),
+            evidence:Boolean(target),...(target?{readPath:target}:{})})
         }
       }
     }

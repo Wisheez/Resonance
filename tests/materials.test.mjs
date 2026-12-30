@@ -137,6 +137,27 @@ function unzip(archive) {
   return parts
 }
 
+test('导出保留公开旧答复的引用快照、明确点名与重名连接的身份差异', () => {
+  const a='api_'+'a'.repeat(32), b='api_'+'b'.repeat(32)
+  const t={...conversation,memberNames:{[a]:'评审',[b]:'评审'},entries:[
+    {id:'old',who:a,kind:'answer',text:'最初判断。未引用部分。',superseded:true},
+    {id:'new',who:a,kind:'answer',text:'修正判断。',replaces:'old'},
+    {id:'follow',who:'me',kind:'user',text:'核对依据',target:b,quote:{id:'old',who:a,text:'最初判断。'}},
+    {id:'later',who:b,kind:'answer',text:'新连接回答。'},
+    {id:'hidden',who:a,kind:'answer',text:'不公开资料',superseded:true,hidden:true},
+    {id:'bad',who:'me',kind:'user',text:'追问',quote:{id:'hidden',who:a,text:'不公开资料'}},
+    {id:'missing',who:'me',kind:'user',text:'另一次追问',quote:{id:'unknown',who:a,text:'缺失来源'}},
+    {id:'log',kind:'activity',who:a,text:'活动详情'},
+    {id:'badlog',who:'me',kind:'user',text:'说明',quote:{id:'log',who:a,text:'活动详情'}}
+  ]}
+  for(const body of [materials.minutesMarkdown(t),unzip(materials.minutesDocx(t))['word/document.xml']]){
+    assert.match(body,/引用评审（连接 1）的发言（原答复已更新）　最初判断。/)
+    assert.match(body,/@评审（连接 2）/)
+    assert.match(body,/修正判断。/)
+    assert.doesNotMatch(body,/未引用部分|不公开资料|活动详情|缺失来源|api_[a-f0-9]{32}/)
+  }
+})
+
 test('Word minutes are a real Office package with escaped text, navigable headings and linked bookmarks', () => {
   assert.equal(typeof materials.minutesDocx, 'function')
   const archive = materials.minutesDocx(conversation)

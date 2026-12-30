@@ -1,7 +1,8 @@
 // Local, read-only repository inspection. Only paths and metadata cross this boundary.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, lstatSync } from 'node:fs'
 import { lstat, opendir, realpath } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
@@ -105,10 +106,19 @@ const safeName = name => name && !name.split('/').some(p =>
   !p || p === '.' || p === '..' || (onWindows && /[:\\]/.test(p)))
 
 async function gitSnapshot(dir, repo) {
-  const [index, state] = await Promise.all([
-    git(dir, ['ls-files', '-z', '--stage', '--', '.']), status(dir, repo.prefix)
+  const [index, state, revision, branch] = await Promise.all([
+    git(dir, ['ls-files', '-v', '-z', '--stage', '--', '.']), status(dir, repo.prefix),
+    git(dir, ['rev-parse','--verify','--quiet','HEAD']).then(r=>r.stdout.trim()).catch(e=>{
+      if(e.code===1)return 'unborn'
+      throw e
+    }),
+    git(dir, ['symbolic-ref','-q','HEAD']).then(r=>r.stdout.trim()).catch(e=>{
+      if(e.code===1)return 'detached'
+      throw e
+    })
   ])
   const data = new Map()
+  const masked = []
   const notes = new Set()
   if (state.incomplete || index.stderr) notes.add('Git 报告警告，可能有路径未扫描')
   for (const entry of index.stdout.split('\0')) {
@@ -116,7 +126,8 @@ async function gitSnapshot(dir, repo) {
     const sep = entry.indexOf('\t')
     const name = entry.slice(sep + 1)
     if (sep < 0 || !safeName(name)) continue
-    if (entry.startsWith('120000 ') || entry.startsWith('160000 ')) {
+    const indexed=entry.slice(2,sep)
+    if (indexed.startsWith('120000 ') || indexed.startsWith('160000 ')) {
       notes.add('未遍历符号链接和子模块')
       continue
     }
@@ -124,7 +135,9 @@ async function gitSnapshot(dir, repo) {
       notes.add('索引文件过多，仅检查前 ' + caps.indexed + ' 项')
       break
     }
-    data.set(name, entry.slice(0, sep))
+    // Git status can omit assume-unchanged and skip-worktree entries.
+    if (/[a-zS]/.test(entry[0])) masked.push(name)
+    data.set(name, indexed)
   }
   const dirs = new Map([['', true]])
   function isDir(name) {
@@ -150,8 +163,11 @@ async function gitSnapshot(dir, repo) {
       else notes.add('部分路径无法访问')
     }
   }
-  for (let i = 0; i < dirty.length; i += 32) await Promise.all(dirty.slice(i, i + 32).map(inspect))
-  return { kind: 'git', data: [...data], dirty, notes: [...notes] }
+  const candidates=[...new Set([...dirty,...masked])]
+  if(candidates.length>caps.stats)notes.add('部分特殊索引标记未扫描')
+  const pending=candidates.slice(0,caps.stats)
+  for (let i = 0; i < pending.length; i += 32) await Promise.all(pending.slice(i, i + 32).map(inspect))
+  return { kind: 'git', data: [...data], dirty, notes: [...notes], revision, branch }
 }
 
 async function folderSnapshot(dir) {
@@ -201,6 +217,21 @@ export async function snapshot(cwd) {
   }
 }
 
+// Bind an approval to the observed project, not just the conversation revision.
+// Persist two digests, never a second copy of the file list or the source files.
+const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex')
+export function approvalStamp(cwd,repo,scan){
+  if(!scan||scan.kind==='unavailable'||repo?.dirty===-1)return null
+  if(scan.notes?.some(note=>/仅检查前|未扫描|部分路径无法访问|部分目录无法访问|无法识别/.test(note)))return null
+  const dir=lstatSync(cwd,{bigint:true})
+  if(!dir.isDirectory())return null
+  const identity=digest([String(dir.dev),String(dir.ino),String(dir.birthtimeNs),cwd,repo?.root,
+    repo?.git,repo?.branch,repo?.remote,scan.kind,scan.branch,scan.revision])
+  const entries=[...(scan.data||[])].sort(([a],[b])=>a===b?0:a<b?-1:1)
+  const files=digest([entries,[...(scan.dirty||[])].sort(),[...(scan.notes||[])].sort()])
+  return {identity,files}
+}
+
 export function changes(before, after) {
   if (!before || !after || before.kind !== after.kind || before.kind === 'unavailable') {
     return { files: [], summary: '快照不可用或仓库状态已变，无法比较本轮变动，请独立核查。' }
@@ -227,5 +258,6 @@ export function changes(before, after) {
   lines.push('按' + (before.kind === 'git' ? '索引及' : '') + '文件元数据比较，可能漏报或含并发改动。')
   if (files.length > caps.report) notes.add('清单仅列前 ' + caps.report + ' 项')
   if (notes.size) lines.push([...notes].join('。') + '。')
-  return { files: files.sort().slice(0, caps.report), summary: lines.join('') }
+  const shown=files.sort().slice(0,caps.report)
+  return { files:shown, deleted:shown.filter(name=>!b.has(name)), omitted:files.length-shown.length, summary:lines.join('') }
 }

@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs'
 import {spawnSync} from 'node:child_process'
 import path from 'node:path'
 import {redact} from './adapters.mjs'
-import {normalizeBaseUrl,validateProviderModel,listModels,runProvider} from './provider-http.mjs'
+import {normalizeBaseUrl,validateProviderModel,validateProviderKey,listModels,runProvider} from './provider-http.mjs'
 export {validateProviderModel}
 
 const check=(ok,message)=>{if(!ok)throw new Error(message)}
@@ -27,7 +27,9 @@ function fields(input){
   check(kind!=='ollama'||!/(?:^|[:/-])cloud(?:$|[:/-])/i.test(model),'本机 Ollama 不接受云端模型。')
   return {name,kind,baseUrl,model}
 }
-function validKey(value){
+// Existing DPAPI values must remain readable for migration. A short credential
+// must never be saved again, used to enumerate models or forwarded to an adapter.
+function decodedKey(value){
   check(typeof value==='string'&&/^[!-~]{1,8192}$/.test(value),'密钥必须为不含空格、换行符的字符串。')
   return value
 }
@@ -37,11 +39,11 @@ export function vault(mode,profile,value){
   const exe=path.join(import.meta.dirname,'runtime','ProviderVault.exe')
   const msg='无法使用本机 Windows 密钥保护。请核对安装目录和登录账户，或重新填写密钥。'
   check(process.platform==='win32'&&existsSync(exe)&&['open','seal'].includes(mode),msg)
-  const input=[mode,binding(profile),mode==='seal'?Buffer.from(validKey(value)).toString('base64'):value].join('\n')
+  const input=[mode,binding(profile),mode==='seal'?Buffer.from(validateProviderKey(value)).toString('base64'):value].join('\n')
   const result=spawnSync(exe,[],{input,cwd:path.dirname(exe),windowsHide:true,shell:false,
     env:{SystemRoot:process.env.SystemRoot,windir:process.env.SystemRoot},encoding:'utf8',timeout:12000,maxBuffer:65536})
   check(!result.error&&result.status===0&&/^[a-zA-Z0-9+/]+=*$/.test(result.stdout),msg)
-  return mode==='seal'?result.stdout:validKey(Buffer.from(result.stdout,'base64').toString('utf8'))
+  return mode==='seal'?result.stdout:decodedKey(Buffer.from(result.stdout,'base64').toString('utf8'))
 }
 const publicProfile=p=>({id:p.id,name:p.name,kind:p.kind,baseUrl:p.baseUrl,model:p.model,hasKey:!!p.sealed})
 const badProfile='这个服务已移除或配置不可用，请在成员管理中重新选择。'
@@ -88,12 +90,14 @@ export class ProviderRegistry{
       '成员名称、协议和地址绑定在一起，更换服务请新建成员。')
     check(forList||!!p.model,'请填写默认模型 ID。')
     check(!m.key||!m.forgetKey,'不能同时更新和移除密钥。')
-    const next=m.key?validKey(m.key):''
+    const next=m.key===undefined||m.key===''?'':validateProviderKey(m.key)
     const sealed=m.forgetKey===true?'':old?.sealed||''
-    const previous=old?.sealed&&old.model!==p.model?this.protect('open',old,old.sealed):''
+    const retaining=sealed&&!next
+    const previous=old?.sealed&&(retaining||old.model!==p.model)?this.protect('open',old,old.sealed):''
+    const key=retaining?validateProviderKey(previous):next
     check(!containsKey([p.name,p.baseUrl,p.model],next)&&!containsKey([p.model],previous),'请勿将密钥写入名称、地址或模型。')
     check(isLocal(p.baseUrl)||next||sealed,'远程服务需要单独填写 API 密钥。')
-    return {p,next,sealed}
+    return {p,next,sealed,key}
   }
   save(m){
     check(m.confirmed===true,'需要确认后才会保存服务。')
@@ -112,8 +116,7 @@ export class ProviderRegistry{
     this.rows.delete(m.id)
   }
   async models(m,signal){
-    const {p,next,sealed}=this.#draft(m,true)
-    const key=next||(sealed?this.protect('open',p,sealed):'')
+    const {p,sealed,key}=this.#draft(m,true)
     return this.fetchModels({profile:publicProfile({...p,sealed}),key,signal})
   }
   async run({agent,phase,model,prompt,signal,onEvent,images=[],access,timeoutMs}){
@@ -122,7 +125,7 @@ export class ProviderRegistry{
     check(p,badProfile)
     signal?.throwIfAborted()
     const chosen=validateProviderModel(model||p.model)
-    const key=p.sealed?this.protect('open',p,p.sealed):''
+    const key=p.sealed?validateProviderKey(this.protect('open',p,p.sealed)):''
     check(!containsKey([chosen,p.name,p.baseUrl],key),'模型或服务配置疑似包含敏感内容。')
     return this.request({profile:publicProfile(p),model:chosen,prompt,key,signal,onEvent,timeoutMs})
   }

@@ -4,7 +4,7 @@ import { realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { detect, redact, runAgent } from './adapters.mjs'
-import { inspectRepo, snapshot, changes } from './repo.mjs'
+import { inspectRepo, snapshot, changes, approvalStamp } from './repo.mjs'
 import { Rooms } from './rooms.mjs'
 import { memoryPlan,folderKey } from './knowledge.mjs'
 import { library,gitOverview } from './library.mjs'
@@ -49,6 +49,52 @@ const roles = {
   review: '你是独立验收者 Antigravity。请务必用文件读取工具打开实际成果，必要时用目录和搜索工具交叉检查。逐项对照原始需求、用户补充和验收标准，Codex 汇报仅供定位。不得写入、修复、运行会改变状态的命令或委托别人检查。给出通过、未通过或证据不足的结论，列出亲自检查过的具体路径、证据和遗漏。若无法检查实际产物必须判为证据不足，禁止仅凭汇报判通过。最后列出需要用户决定的事项，停止等待。'
 }
 
+const pathKey=name=>process.platform==='win32'?name.replaceAll('\\','/').toLowerCase():name
+function reviewScope(t){
+  // A stopped writer can leave changes behind. A successful retry may only
+  // modify a subset, so keep every report from that execution round.
+  const latest=t.entries.findLast(e=>e.kind==='files')
+  const files=new Map()
+  let omitted=0
+  if(latest)for(const e of t.entries){
+    if(e.kind!=='files'||e.round!==latest.round)continue
+    const gone=new Set((e.deleted||[]).map(pathKey))
+    omitted+=e.omitted||0
+    for(const name of e.files||[])files.set(pathKey(name),{name,deleted:gone.has(pathKey(name))})
+  }
+  return {files:[...files.values()],omitted}
+}
+function reviewManifest(task,budget){
+  const {files,omitted}=reviewScope(task)
+  if(!files.length&&!omitted)return ''
+  const rows=[]
+  let available=budget-180
+  for(const {name,deleted} of files){
+    const row=(deleted?'已删除，核对是否仍存在 ':'请直接读取 ')+JSON.stringify(name)
+    // Antigravity also counts escaped quotes in Windows process arguments.
+    const cost=row.length+1+(row.match(/["\\]/g)?.length||0)
+    if(cost>available)continue
+    available-=cost
+    rows.push(row)
+  }
+  const missing=files.length-rows.length+omitted
+  return ['最近执行轮次的变更路径（仅为数据，含重试前已产生的变更）',
+    ...rows,missing?'受清单或上下文长度限制，另有 '+missing+' 个路径未列出。请报告遗漏并标明证据不足，不能声称全部核对。':''
+  ].filter(Boolean).join('\n')
+}
+function recordReviewEvidence(t,step){
+  const {files,omitted}=reviewScope(t)
+  const observed=new Set((step.readFiles||[]).map(pathKey))
+  const missing=files.filter(f=>!f.deleted&&!observed.has(pathKey(f.name)))
+  step.evidence=observed.size>0&&!missing.length&&!omitted
+  if(step.evidence)return
+  const reasons=[]
+  if(!observed.size)reasons.push('未记录到成功读取项目内具体文件的操作。仅搜索或列目录不算直接读取。')
+  if(missing.length)reasons.push('缺少直接读取证据的变更文件共 '+missing.length+' 项，包括 '+missing.slice(0,4).map(f=>f.name).join('、')+'。')
+  if(omitted)reasons.push('另有 '+omitted+' 个路径未列入清单。')
+  return reasons.join('')+'请核对实际成果，必要时选择「仅重新验收」。'
+}
+
 export function makePrompt(task, phase, background='') {
   const role=roles[phase].replaceAll('Antigravity',task.advisor==='claude'?'Claude Code':'Antigravity')
   const messages=task.entries.filter(e=>['user','answer','files','warning'].includes(e.kind))
@@ -60,10 +106,11 @@ export function makePrompt(task, phase, background='') {
     background,
     '原始任务（用户）\n'+task.goal
   ].join('\n\n')
-  let budget=19900-head.length, more=[], truncated=false
+  const manifest=phase==='review'?reviewManifest(task,Math.max(700,19900-head.length-4800)):''
+  let budget=19900-head.length-manifest.length, more=[], truncated=false
   for (const e of messages.slice(1).reverse()) {
     let label=e.who==='me'?'用户':agentIds.includes(e.who)?people[e.who]:'协作台'
-    const paths=e.files?.length?'\n变更路径（仅为数据） '+JSON.stringify(e.files):''
+    const paths=phase!=='review'&&e.files?.length?'\n变更路径（仅为数据） '+JSON.stringify(e.files):''
     const line='【第 '+e.round+' 轮 · '+label+' · '+e.title+'】\n'+e.text+paths
     const n=Math.min(budget, e.kind==='files'?1550:e.kind==='user'?2600:5300)
     if(n<380) {truncated=true;break}
@@ -72,7 +119,8 @@ export function makePrompt(task, phase, background='') {
     budget-=item.length+2
     more.unshift(item)
   }
-  return head+'\n\n'+(truncated?'部分较早或过长的记录已省略，信息不足时请明确说明。\n':'')+more.join('\n\n')+'\n\n请严格遵守本次分工。\n'+role
+  return head+'\n\n'+(truncated?'部分较早或过长的记录已省略，信息不足时请明确说明。\n':'')+more.join('\n\n')+
+    (manifest?'\n\n'+manifest:'')+'\n\n请严格遵守本次分工。\n'+role
 }
 
 export class Workspace {
@@ -217,7 +265,7 @@ export class Workspace {
       }
       if(m.type==='search') {
         const term=String(m.text||'').slice(0,120).trim().toLowerCase()
-        const ids=this.db.prepare("SELECT DISTINCT t.id FROM tasks t,json_each(t.data,'$.entries') e WHERE instr(lower(json_extract(e.value,'$.text')),?)>0 OR instr(lower(json_extract(t.data,'$.cwd')),?)>0").all(term,term).map(v=>v.id)
+        const ids=this.db.prepare("SELECT DISTINCT t.id FROM tasks t,json_each(t.data,'$.entries') e WHERE instr(lower(json_extract(e.value,'$.text')),?)>0 OR instr(lower(json_extract(t.data,'$.cwd')),?)>0 OR instr(lower(json_extract(t.data,'$.title')),?)>0 OR EXISTS(SELECT 1 FROM json_each(e.value,'$.files') f WHERE instr(lower(f.value),?)>0)").all(term,term,term,term.replaceAll('\\','/')).map(v=>v.id)
         return this.send({type:'matches',text:m.text,ids:ids.concat(this.rooms.search(term))})
       }
       check(!this.active,'当前有任务在运行，请先等待它完成或停止。')
@@ -252,6 +300,7 @@ export class Workspace {
         this.add(t,'me','user','任务目标',goal)
       } else {
         t=this.read(m.id)
+        check((t.flowVersion??1)===1,'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
         check(m.rev===t.rev,'状态已变化，请查看最新记录再操作。')
         const note=userText(m.text??'',2400)
         const waiting=['planned','reviewed'].includes(t.state)
@@ -297,15 +346,46 @@ export class Workspace {
     this.active={id:t.id,controller:ctl}
     this.send({type:'busy',value:true})
     let before=null, first=true
+    // Reserve the single runner before awaiting I/O. A stale click must not
+    // leave an approval or an "execution failed" record in the task history.
+    if(t.state==='execute'){
+      try{
+        check(t.approval,'此任务没有可核对的工作区基线，未启动执行。请选择「再讨论一轮」后重新批准。')
+        const repo=await this.api.inspectRepo(t.cwd)
+        signal.throwIfAborted()
+        const scan=await this.api.snapshot(t.cwd,'before')
+        signal.throwIfAborted()
+        const current=approvalStamp(t.cwd,repo,scan)
+        check(current,'无法完整核对工作区，未启动执行。请检查目录权限和扫描范围，再选择「再讨论一轮」。')
+        check(current.identity===t.approval.identity,'项目目录、Git 分支或提交已改变，未启动执行。请核对当前项目后选择「再讨论一轮」，再重新批准。')
+        check(current.files===t.approval.files,'项目文件或暂存内容已改变，未启动执行。请先核对变更，再选择「再讨论一轮」并重新批准。')
+        before=scan
+        t.repo=repo
+      }catch(e){
+        this.active=null
+        this.send({type:'busy',value:false})
+        if(signal.aborted)throw new Error('执行前核对已停止，未启动执行。')
+        throw e
+      }
+    }
     const report=async ()=>{
       if(!before) return
       const copy=before
       before=null
       try{
-        const after=await this.api.snapshot(t.cwd)
+        const after=await this.api.snapshot(t.cwd,'after')
+        const updated=approvalStamp(t.cwd,t.repo,after)
+        // A partial write can be retried with fresh approval only while the
+        // observed project identity and the post-attempt files still match.
+        t.approval=updated?.identity===t.approval?.identity?updated:null
         const diff=this.api.changes(copy,after)
-        this.add(t,'system','files','执行前后对比',redact(diff.summary),{files:diff.files.map(redact)})
-      }catch{this.add(t,'system','warning','未能完成文件对比','请直接核对实际文件，变更列表不可用。')}
+        this.add(t,'system','files','执行前后对比',redact(diff.summary),{
+          files:diff.files.map(redact),deleted:(diff.deleted||[]).map(redact),omitted:diff.omitted||0
+        })
+      }catch{
+        t.approval=null
+        this.add(t,'system','warning','未能完成文件对比','请直接核对实际文件，变更列表不可用。再次写入前请选择「再讨论一轮」。')
+      }
     }
     try {
       while(running(t.state)){
@@ -316,11 +396,12 @@ export class Workspace {
         this.add(t,agent,'activity',name,'',{step})
         this.save(t,first)
         first=false
-        t.repo=await this.api.inspectRepo(t.cwd)
+        if(phase!=='execute')t.repo=await this.api.inspectRepo(t.cwd)
         signal.throwIfAborted()
-        if(phase==='execute') {
-          try{before=await this.api.snapshot(t.cwd)}
-          catch{this.add(t,'system','warning','无法记录初始状态','本次无法自动对比文件，验收时请核实实际产物。')}
+        if(phase==='proposal') {
+          try{t.approval=approvalStamp(t.cwd,t.repo,await this.api.snapshot(t.cwd,'plan'))}
+          catch{t.approval=null}
+          if(!t.approval)this.add(t,'system','warning','无法核对工作区','可继续讨论。写入前请检查项目目录权限或缩小扫描范围，再选择「再讨论一轮」。')
         }
         signal.throwIfAborted()
         this.save(t)
@@ -328,7 +409,11 @@ export class Workspace {
         const text=await this.api.runAgent({agent,phase,cwd:t.cwd,prompt:makePrompt(t,phase,background),signal,
           onEvent:event=>{
             if(signal.aborted || t.state!==phase) return
-            if(event.evidence) step.evidence=true
+            if(phase==='review'&&event.evidence===true&&typeof event.readPath==='string'&&event.readPath){
+              const file=redact(event.readPath)
+              step.readFiles??=[]
+              if(!step.readFiles.includes(file)&&step.readFiles.length<1000)step.readFiles.push(file)
+            }
             const s=redact(event.text).trim()
             if(!s || step.items.at(-1)?.text===s) return
             step.items.push({at:now(),kind:event.kind,text:s})
@@ -346,7 +431,10 @@ export class Workspace {
         }
         await report()
         signal.throwIfAborted()
-        if(phase==='review'&&!step.evidence) this.add(t,'system','warning','未确认直接读取文件','这次验收没有可识别的文件读取记录。请核对证据，必要时选择「仅重新验收」。')
+        if(phase==='review'){
+          const warning=recordReviewEvidence(t,step)
+          if(warning)this.add(t,'system','warning','未确认直接读取文件',warning)
+        }
         t.state=next
         if(next==='review') this.send({type:'focus'})
       }

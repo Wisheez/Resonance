@@ -15,6 +15,12 @@ Chair a discussion with one to six participants on Windows. Mix Codex, Claude Co
 
 Only confirmed and enabled memories in the same project directory are selected for future discussions. Pinned notes take precedence. Notes are selected whole within a 3,900-character budget. Earlier turns may be excerpted. **上下文** shows which material was included in requests built by the app. This is not evidence that a model understood every attachment.
 
+## 4.2.1 safeguards
+
+Review the recipients when restoring a draft or changing the roster. An @mention still belongs to the public conversation. Project drafts track memory preferences. If the branch or scanned workspace changes before execution, review the files and request a new planning round. Older plans may need a fresh approval baseline too. Check the review evidence against the actual changes. Metadata scans cannot guarantee that every edit is detected.
+
+Minutes preserve explicit quotations after a public reply is replaced. Summaries require history permission. Nonempty keys must be at least eight visible ASCII characters. Replace older short keys, or clear them on local services that need no authentication.
+
 ## Connect an API or a local model in 4.2
 
 ![Example connection for a local Ollama service](docs/providers.png)

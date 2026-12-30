@@ -262,7 +262,7 @@ export class Rooms{
       requireThat(t.members.includes(old.who),'请先在讨论设置中重新添加 '+speakerName(old.who,old.memberNames,t.memberNames)+'，再让该成员重答。')
       const src=t.entries.find(e=>e.id===old.source)
       requireThat(src,'原问题已不可用。')
-      const original=old.requestType||'discuss'
+      const original=old.kind==='summary'?'summary':old.requestType||'discuss'
       // One original response per author and request. Recompute the boundary by
       // identity because earlier edits may have shifted the stored positions.
       const cutoff=old.independent?t.entries.indexOf(src)+1:
@@ -307,6 +307,15 @@ export class Rooms{
     const source=find(t,job.source)
     const pending=checkedMembers(job.pending)
     requireThat(pending.every(who=>t.members.includes(who)),'本轮待发言成员已不在讨论中，请检查成员设置。')
+    // All entry points, including persisted retry jobs and pre-requestType
+    // summaries, must check both the original and current history permissions.
+    // Do this before saving, announcing a busy state or invoking any member.
+    const legacySummary=job.replace&&t.entries.some(e=>e.id===job.replace&&e.kind==='summary')
+    if(job.type==='summary'||legacySummary){
+      requireThat(pending.every(who=>effectiveAccess(t,source,who).history),
+        '阶段总结需要历史发言权限。请确认该成员在原请求和当前设置中均已开启历史发言，或另选成员发起新总结。')
+      job.type='summary'
+    }
     const profiles=new Map(pending.filter(isProviderId).map(id=>[id,provider(host.providers,id)]))
     const status=host.clientStatus(pending)
     host.send({type:'clients',...status})

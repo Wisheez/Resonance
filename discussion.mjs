@@ -58,6 +58,7 @@ function excerptText(files){
 // Strip local metadata from the complete outgoing text, including escaped variants.
 function scrubApiText(result,room,entries){
   const literals=new Set()
+  const escape=value=>value.replace(/[.*+?^$()|[\]\\]/g,'\\$&')
   const remember=value=>{
     if(typeof value!=='string'||!value)return
     literals.add(value)
@@ -68,15 +69,25 @@ function scrubApiText(result,room,entries){
     remember(file.path)
     remember(file.name)
   }
-  remember(room.cwd)
-  // Scrub the project label when echoed by an earlier CLI answer. Avoid replacing
-  // every instance of a one-letter folder name inside ordinary words.
-  if(room.project?.length>=3)remember(room.project)
   const secret='〔省略本地路径〕'
+  // A project may be named TOC, R², or another scientific term. Only its
+  // explicit metadata field is private, not the same text in a question.
+  if(room.project){
+    const label=new RegExp('((?:项目(?:显示名称|名称|名)?|project)\\s*[·:：=]\\s*)'+escape(room.project)+'(?=$|[\\s，。；、！？])','giu')
+    result=result.replace(label,'$1'+secret)
+  }
+  // Remove descendants with their root, even if they weren't selected files.
+  // Match the literal root including spaces before masking generic path forms.
+  if(room.cwd){
+    for(const root of new Set([room.cwd,room.cwd.replaceAll('\\','/'),JSON.stringify(room.cwd).slice(1,-1)])){
+      const full=new RegExp(escape(root)+'(?:[\\\\/][^\\r\\n"<>|，。；、！？]*)?','giu')
+      result=result.replace(full,secret)
+    }
+  }
   const lower=result.toLowerCase()
   for(const literal of [...literals].sort((a,b)=>b.length-a.length)){
     if(literal.length>result.length||!lower.includes(literal.toLowerCase()))continue
-    result=result.replace(new RegExp(literal.replace(/[.*+?^$()|[\]\\]/g,'\\$&'),'giu'),secret)
+    result=result.replace(new RegExp(escape(literal),'giu'),secret)
   }
   return result
     .replace(/(?:file:\/{2,3}|(?<!\w)[a-z]:[\\/]|\\\\[^\\\s]+\\)[^\r\n"'<>|，。；、！？]+/giu,secret)

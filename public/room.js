@@ -10,7 +10,7 @@ const Room=(()=>{
  const visible=()=>!$('roomStart').hidden||task?.mode==='room'
  const running=t=>t.state==='speaking'
  const here=()=>task?.mode==='room'?task:null
- const initial=()=>({text:'',target:'both',files:[],quote:null})
+ const initial=()=>({text:'',target:'both',files:[],quote:null,route:null,memory:true})
  const folderDrafts=new Map()
  let fresh=initial()
  let selection=null,waiting=false,choosing=null,picking=null,pendingSend=null
@@ -18,6 +18,64 @@ const Room=(()=>{
    if(!t)return fresh
    if(!draftsById.has(t.id))draftsById.set(t.id,initial())
    return draftsById.get(t.id)
+ }
+ // A visible @name may be reused by a different service. Bind unsent text to
+ // stable identities, not display names, endpoints or credentials.
+ function routing(text,t,d){
+   const team=Members.selected(t)
+   const mention=text.match(/^\s*[@＠](Claude[ \t]+Code(?=\s|[，,:：。！？!?、；;]|$)|[^\s，,:：。！？!?、；;]+)/iu)?.[1]
+   const token=mention?.toLowerCase().replace(/[ \t]+/g,' ')||''
+   const builtin=new Map([['codex','codex'],['agy','agy'],['antigravity','agy'],['claude','claude'],['claude code','claude'],
+     ['双方','both'],['全体','both'],['所有人','both']])
+   const id=token?builtin.get(token)||team.find(w=>Providers.is(w)&&(w===token||
+     (t?.memberNames?.[w]||Providers.get(w)?.name)?.toLowerCase()===token)):d.target
+   const targets=id==='both'?team.slice():team.includes(id)?[id]:[]
+   return {token,targets:targets.sort(),id}
+ }
+ function bindDraft(d,text,t){
+   const now=routing(text,t,d)
+   if(!text.trim())d.route=null
+   else if(!d.route||d.route.token!==now.token){
+     d.route={token:now.token,targets:now.targets}
+   }
+   d.text=text
+ }
+ function draftInfo(el){
+   const t=el.id==='roomText'?here():null,d=draft(t)
+   bindDraft(d,el.value,t)
+   if(!t)d.memory=$('kbHomeCheck').checked
+   return {target:d.target,recipients:d.route?.targets||[],memory:d.memory}
+ }
+ function restoreInfo(el,v){
+   const t=el.id==='roomText'?here():null,d=draft(t)
+   d.text=el.value
+   d.target=typeof v.target==='string'&&v.target?v.target:'both'
+   const now=routing(d.text,t,d)
+   d.route={token:now.token,targets:Array.isArray(v.recipients)?v.recipients.filter(id=>typeof id==='string'):[]}
+   if(!t){d.memory=v.memory!==false;$('kbHomeCheck').checked=d.memory}
+ }
+ function checkRoute(t,d,text,retry){
+   const now=routing(text,t,d)
+   if(!now.token&&!t)return false
+   if(!now.targets.length){
+     toast(now.token?'原点名成员不在当前团队，请修改或移除开头的 @ 点名。':'原收件人已移除，请重新选择发言人。')
+     return true
+   }
+   const previous=d.route?.targets||[]
+   const changed=previous.join()!==now.targets.join()
+   const conflict=now.token&&d.target!=='both'&&now.id!==d.target
+   if(!changed&&!conflict)return false
+   const field=t?$('roomText'):$('roomGoal'),cwd=selection?.cwd
+   const label=w=>Providers.is(w)?(Providers.get(w)?.name||t?.memberNames?.[w]||'原 API 成员')+'（'+w.slice(-6)+'）':names[w]||'原成员'
+   const info=changed?'草稿原来的接收人已变化或无法确认。即便名称相同，新连接也可能指向不同的服务。':'开头的 @ 点名与下拉选择不一致，点名将优先。'
+   modal('重新确认接收人', '<p>'+info+'</p><p>原接收人　'+esc(previous.map(label).join('、')||'未记录')+'</p>'+
+     '<p>即将发送给　<strong>'+esc(now.targets.map(label).join('、'))+'</strong></p>',()=>{
+     if(busy||task?.id!==t?.id||task?.rev!==t?.rev||selection?.cwd!==cwd||!field.isConnected||
+       field.value.trim()!==text||routing(text,t,d).targets.join()!==now.targets.join())
+       return toast('当前内容或接收人已变化，请再次核对。')
+     retry()
+   },'确认发送')
+   return true
  }
  const rb=(a,s,cls='',sym='')=>button('r-'+a,s,cls,sym)
  const sub=(id,caption,ico)=>rb(id,caption,'subtle',ico)
@@ -36,11 +94,19 @@ const Room=(()=>{
    $('roomGoal').addEventListener('keydown',e=>{if(!e.isComposing&&e.ctrlKey&&e.key==='Enter'&&!$('rStartButton').disabled)create()})
    $('dock').addEventListener('keydown',e=>{if(e.target.id==='roomText'&&!e.isComposing&&e.ctrlKey&&e.key==='Enter'){e.preventDefault();next(false)}})
    $('dock').addEventListener('input',e=>{if(e.target.id==='roomText')remember()})
-   $('dock').addEventListener('change',remember)
+   $('dock').addEventListener('change',e=>{
+     if(e.target.id==='rTarget'&&here()){
+       const d=draft()
+       if(!d.route?.token)d.route=null
+     }
+     remember()
+   })
  }
  function remember(){
    if(!here()||!$('roomText'))return
-   Object.assign(draft(),{text:$('roomText').value,target:$('rTarget').value})
+   const d=draft()
+   d.target=$('rTarget').value
+   bindDraft(d,$('roomText').value,here())
  }
  function leave(){
    Modes.cancel();Research.close()
@@ -50,19 +116,28 @@ const Room=(()=>{
    $('homeFooter').hidden=false
  }
  // Keep unsubmitted text and files in this window, scoped to the selected folder.
- function forProject(m){
+ function forProject(m,carry=false){
    const old=Projects.keyOf(selection?.cwd),key=Projects.keyOf(m?.cwd)
    if(old!==key){
-     folderDrafts.set(old,{draft:fresh,text:$('roomGoal').value,name:$('projectName').value,template:$('rTemplate').value})
+     const area=$('roomGoal')
+     draftInfo(area)
+     const previous={draft:fresh,text:area.value,name:$('projectName').value,template:$('rTemplate').value}
      const saved=folderDrafts.get(key)
+     const move=carry&&!selection&&m&&(previous.text||previous.name)&&
+       !saved?.text&&!saved?.draft.files.length&&!saved?.name&&!Session.readDraft('new-room:'+key)
+     if(move)Session.clear('new-room:'+old)
+     else folderDrafts.set(old,previous)
      folderDrafts.delete(key)
-     fresh=saved?.draft||initial()
-     $('roomGoal').value=saved?.text||''
-     $('projectName').value=saved?.name||''
-     $('rTemplate').value=saved?.template||'科研学术讨论'
+     const next=move?previous:saved
+     fresh=next?.draft||initial()
+     area.value=next?.text||''
+     $('projectName').value=next?.name||''
+     $('rTemplate').value=next?.template||'科研学术讨论'
+     $('kbHomeCheck').checked=fresh.memory
    }
    serial++;waiting=false;choosing=null;selection=m
    start()
+   Session.remember($('roomGoal'))
  }
  function start(){
    Modes.cancel();Research.close()
@@ -109,9 +184,6 @@ const Room=(()=>{
    Members.hero()
    Modes.refresh(selection?.cwd)
    $('kbHome').hidden=!selection
-   if($('kbHomeCheck').dataset.scope!==Projects.keyOf(selection?.cwd)){
-     $('kbHomeCheck').dataset.scope=Projects.keyOf(selection?.cwd);$('kbHomeCheck').checked=true
-   }
    if(selection)updateHint(selection.cwd,selection.inheritance)
    const b=$('roomFolder')
    b.className=selection?'selected':''
@@ -121,10 +193,12 @@ const Room=(()=>{
    $('rStartButton').disabled=waiting||offline||!!busy||!initialized
    files(fresh,'startFiles')
  }
- function create(){
+ function create(confirmed=false){
    const text=$('roomGoal').value.trim()
    if(!text){$('roomGoal').focus();return toast('请先写下想讨论的问题。')}
    if(offline||busy||waiting||!initialized)return toast('请等待当前操作完成。')
+   bindDraft(fresh,text,null)
+   if(!confirmed&&checkRoute(null,fresh,text,()=>create(true)))return
    $('rStartButton').disabled=true
    const members=Members.selected()
    const models=Teams.models(selection?.cwd,members)
@@ -178,11 +252,8 @@ const Room=(()=>{
    }
    if(m.type==='project'&&typeof m.request==='string'&&m.request.startsWith('room-')){
      if(m.request==='room-'+serial){
-       if(m.cwd!==selection?.cwd){
-         fresh.files=[]
-         if(selection)$('projectName').value=''
-       }
-       selection=m;waiting=false;Session.restore($('roomGoal'));refresh();monitors()
+       if(!$('roomStart').hidden)forProject(m,true)
+       else waiting=false
      }
      return true
    }
@@ -221,7 +292,7 @@ const Room=(()=>{
      if(m.task.mode==='room'&&m.select&&running(m.task)){
        if(pendingSend===m.task.id){Session.clear('room:'+pendingSend);draftsById.delete(pendingSend);pendingSend=null;if($('roomText'))$('roomText').value=''}
        if(!tasks.some(v=>v.id===m.task.id)){
-         $('roomGoal').value='';fresh.files=[]
+         $('roomGoal').value='';fresh=initial();$('kbHomeCheck').checked=true
          if(m.task.standalone)$('projectName').value=''
        }
      }
@@ -233,8 +304,8 @@ const Room=(()=>{
    if(m.type==='error'||m.type==='fatal'){
      Modes.cancel()
      if(m.request==='room-'+serial){
-       waiting=false;selection=null;fresh.files=[];$('projectName').value=''
-       m.message+=' 已解除项目关联，请重新选择。'
+       waiting=false
+       m.message+=' 已保留原来的项目和草稿。'
      }
      pendingSend=null
      if(!$('roomStart').hidden)refresh()
@@ -259,11 +330,18 @@ const Room=(()=>{
      !archived&&a('quote','引用','quote'),
      a('star',e.star?'已收藏':'收藏','bookmark',e.star?'r-starred':''),
      a('tag','标注','tag'),a('branch','分支','branch'),
-     !archived&&!me&&!muted&&Members.ids.includes(e.who)&&Members.selected(t).includes(e.who)&&a('redo','重新回答','redo'),
+     !archived&&!me&&!muted&&canRedo(t,e)&&a('redo','重新回答','redo'),
      a('remember','记住','memory')
    ].filter(Boolean).join('')
    const post='<article class="r-message '+(me?'r-me':'r-ai')+'" id="entry-'+esc(e.id)+'">'+(me?'<span class="ava self">我</span>':ava(e.who))+'<div class="r-post"><div class="r-meta"><b>'+esc(who)+'</b><span>'+esc(title)+'</span><time title="'+esc(date(e.at))+'">'+time(e.at)+'</time>'+tag+'</div><div class="r-bubble body">'+quote+format(e.text)+(e.registry?'<blockquote class="registry">Crossref 登记信息\n'+esc(e.registry)+'</blockquote>':'')+attachments+'</div><div class="r-actions">'+buttons+'</div></div></article>'
    return muted?'<details class="old-reply"><summary>'+esc(who)+' · 查看被替换的原回答</summary>'+post+'</details>':post
+ }
+ function canRedo(t,e){
+   if(!e||!Members.ids.includes(e.who)||!Members.selected(t).includes(e.who))return false
+   if(e.kind!=='summary'&&e.requestType!=='summary')return true
+   const src=t.entries.find(row=>row.id===e.source)
+   const original=src?.access?.[e.who]?.history??!Providers.is(e.who)
+   return !!original&&Teams.rights(t.cwd,e.who,t).history
  }
  function progress(t){
    if(!$('rProgress'))return
@@ -323,7 +401,6 @@ const Room=(()=>{
      return
    }
    const team=Members.selected(t)
-   if(!team.includes(d.target))d.target='both'
    const targets=team.length===1?[['both','@'+names[team[0]]]]:[['both','@全体'],...team.map(id=>[id,'@'+names[id]])]
    const target=select('rTarget',targets,d.target)
    const attachment=t.standalone?'':'<button class="iconButton" data-action="r-file" aria-label="添加附件" title="添加附件">'+icon('clip')+'</button>'
@@ -336,6 +413,15 @@ const Room=(()=>{
    $('rTarget').setAttribute('aria-label','指定发言人')
    $('roomText').value=d.text
    Session.restore($('roomText'))
+   if(d.target!=='both'&&!team.includes(d.target)&&d.text.trim()){
+     if(team.length>1){
+       const missing=new Option('请重选成员',d.target,true,true)
+       missing.disabled=true
+       $('rTarget').prepend(missing)
+       $('rTarget').value=d.target
+     }
+     toast('原收件人已移除，保留草稿。请核对后重新选择发言人。')
+   }else $('rTarget').value=team.length>1&&team.includes(d.target)?d.target:'both'
    composer(d)
  }
  function composer(d){
@@ -351,6 +437,7 @@ const Room=(()=>{
    remember()
    const d=draft(),text=d.text.trim()
    if(!text&&!more){$('roomText').focus();return toast('写下你的观点，或选择「继续一轮」。')}
+   if(!more&&!confirmed&&checkRoute(task,d,text,()=>next(false,true)))return
    if(more&&(text||d.quote||d.files.length))return toast('当前有未发送的内容。请发送或清空后再继续一轮。')
    if(more&&!confirmed){
      const t=task,limited=Members.selected(t).filter(id=>Providers.is(id)&&!Teams.rights(t.cwd,id,t).history)
@@ -407,7 +494,7 @@ const Room=(()=>{
    if(key==='handover'){close();if(!busy)return Research.handoff(t);return toast('请等本轮结束。')}
    if(key==='new')return start()
    if(key==='pick'){Research.close();choosing=true;send('pickFolder');return}
-   if(key==='unlink'){Research.close();serial++;waiting=false;selection=null;fresh.files=[];$('projectName').value='';refresh();monitors();return}
+   if(key==='unlink')return forProject(null)
    if(key==='models')return settings()
    if(key==='create')return create()
    if(Object.hasOwn(examples,a)){
@@ -417,6 +504,7 @@ const Room=(()=>{
      const area=$('roomGoal')
      if(!area.value.trim())area.value=text
      else area.value=(area.value+'\n'+text).slice(0,4500)
+     area.dispatchEvent(new Event('input',{bubbles:true}))
      area.focus();return
    }
    if(key==='file'){
@@ -432,7 +520,17 @@ const Room=(()=>{
    const e=t.entries.find(v=>v.id===id)
    if(key==='copy'&&e)return Rich.copy(e.text)
    if(key==='revise'&&e?.who==='me'&&$('roomText')){
-     const use=()=>{const el=$('roomText');if(task?.id!==t.id||!el)return;el.value=e.text.slice(0,4500);el.dispatchEvent(new Event('input',{bubbles:true}));el.focus()}
+     const use=()=>{
+       if(task?.id!==t.id||!$('roomText'))return
+       const d=draft()
+       d.target=e.target||'both'
+       d.text=e.text.slice(0,4500)
+       const now=routing(d.text,t,d)
+       d.route={token:now.token,targets:d.target==='both'?[...(e.members||Members.selected(t))].sort():[d.target]}
+       dock(t)
+       Session.remember($('roomText'))
+       $('roomText').focus()
+     }
      if($('roomText').value.trim())return modal('替换现有草稿？','<p>原消息不变。将原文放入输入框，核对后可作为新发言发送。</p>',use,'替换草稿')
      return use()
    }
@@ -466,14 +564,14 @@ const Room=(()=>{
    if(key==='star')return call('mark',{entry:id,star:!e.star})
    if(key==='tag')return modal('标注发言',field('你对这条消息的判断',select('markTag',[['','无标注'],...tags.map(s=>[s,s])],e.tag||''))+'<p>标注只影响这条消息，不会自动写入项目记忆。</p>',()=>call('mark',{entry:id,tag:$('markTag').value}),'保存标注')
    if(key==='branch')return modal('从这条消息发起分支',field('新讨论标题',input('branchTitle',('分支 · '+t.title).slice(0,100)))+'<p>复制到这条消息为止的讨论。原讨论保持不变，分支等你发言后才调用模型。</p>',()=>call('branch',{entry:id,title:$('branchTitle').value}),'建立分支')
-   if(key==='redo')return modal('让 '+names[e.who]+' 重新回答？','<p>重新调用该成员，原回答保留供查看，新的回答用于后续讨论。</p>',()=>call('redo',{entry:id}),'重新回答')
+   if(key==='redo'&&canRedo(t,e))return modal('让 '+names[e.who]+' 重新回答？','<p>重新调用该成员，原回答保留供查看，新的回答用于后续讨论。</p>',()=>call('redo',{entry:id}),'重新回答')
    if(key==='retry')return call('retry')
    if(key==='discard')return modal('放弃本轮剩余发言？','<p>保留已完成的回答。放弃后可以提出新问题，不能再从当前中断点重试。</p>',()=>call('discard',{confirmed:true}),'放弃并继续')
    if(key==='memory'||key==='remember')return memory(t,e)
    if(key==='forget')return modal('移除这条项目记忆？','<p>'+esc(t.memories.find(m=>m.id===id)?.text)+'</p><p>后续不再作为项目记忆传递。既有聊天记录保持原样。</p>',()=>call('memory',{remove:id,confirmed:true}),'确认移除')
    if(key==='summary'||key==='verify'){
      const verify=key==='verify'
-     const form=verify?field('文献题名、DOI 或完整引用',textArea('verifyText','',2200))+'<label class="r-check"><input type="checkbox" id="verifyRegistry">另向 Crossref 查询最多 3 个公开 DOI</label><p>仅勾选时向 Crossref 提交识别出的 DOI。所选成员会根据输入检索文献。请复查原文链接，登记信息无法证明文中结论。</p>':'<p>整理共识、分歧、证据缺口和待验证问题。不会自动写入项目记忆。</p><p id="summaryScope" hidden>该 API 成员未开启历史发言，无法总结过往讨论。请换一位成员，或先到「团队与权限」中调整。</p>'
+     const form=verify?field('文献题名、DOI 或完整引用',textArea('verifyText','',2200))+'<label class="r-check"><input type="checkbox" id="verifyRegistry">另向 Crossref 查询最多 3 个公开 DOI</label><p>仅勾选时向 Crossref 提交识别出的 DOI。所选成员会根据输入检索文献。请复查原文链接，登记信息无法证明文中结论。</p>':'<p>整理共识、分歧、证据缺口和待验证问题。不会自动写入项目记忆。</p><p id="summaryScope" hidden>该成员未开启历史发言，无法总结过往讨论。请换一位成员，或先到「团队与权限」中调整。</p>'
      modal(verify?'文献核实':'阶段总结',form+field('由谁来完成',select('askWhom',Members.selected(t).map(id=>[id,names[id]]),Members.selected(t).includes('codex')?'codex':Members.selected(t)[0])),()=>call(key,{target:$('askWhom').value,registry:verify&&$('verifyRegistry').checked,text:verify?$('verifyText').value:''}),verify?'开始核实':'生成总结')
      if(verify){
        const limit=()=>{
@@ -485,7 +583,7 @@ const Room=(()=>{
        $('askWhom').onchange=limit;limit()
      }else{
        const check=()=>{
-         const id=$('askWhom').value,missing=Providers.is(id)&&!Teams.rights(t.cwd,id,t).history
+         const id=$('askWhom').value,missing=!Teams.rights(t.cwd,id,t).history
          $('summaryScope').hidden=!missing
          $('modal').querySelector('[data-action=accept]').disabled=missing
        }
@@ -498,5 +596,5 @@ const Room=(()=>{
    if(key==='handoff'){close();return call('handoff')}
    if(key==='finish')return modal('结束本次讨论？','<p>归档后可查看、导出或从原消息建立分支。未发送的草稿不会归档。</p>',()=>call('finish'),'结束并归档')
  }
- return {init,visible,refresh,updateHint,addFromLibrary,start,leave,receive,action,remember,show,dock,forProject,currentFolder:()=>selection?.cwd}
+ return {init,visible,refresh,updateHint,restoreInfo,draftInfo,addFromLibrary,start,leave,receive,action,remember,show,dock,forProject,currentFolder:()=>selection?.cwd}
 })()

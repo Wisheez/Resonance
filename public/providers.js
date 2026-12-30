@@ -137,7 +137,7 @@ const Providers=(()=>{
       const [,base,help]=protocols[kind.value]
       url.placeholder=base
       $('apiHint').textContent=help
-      key.placeholder=p?.hasKey?'已加密保存，留空保留原密钥':local(url.value)?'本机服务可留空':'输入远程服务密钥'
+      key.placeholder=p?.hasKey?'已加密保存，留空保留原密钥':local(url.value)?'本机可留空，密钥至少 8 位':'输入至少 8 位的服务密钥'
     }
     const reset=()=>{setOptions([]);status('');hint()}
     kind.onchange=()=>{
@@ -150,6 +150,7 @@ const Providers=(()=>{
     if($('apiForget'))$('apiForget').onchange=e=>{key.value='';key.disabled=e.target.checked;reset()}
     $('apiBack').onclick=()=>saved.size?home():leave()
     function submit(lookup){
+      if(key.value&&key.value.length<8)return status('密钥至少 8 位。本机服务不需要密钥时请留空。',true)
       if(!lookup&&!name.value.trim())return status('请填写独立的成员名称。',true)
       if(!url.value.trim())return status('请填写并核对基础地址。',true)
       if(!lookup&&!model.value.trim())return status('请填写模型 ID 或先获取列表。',true)
