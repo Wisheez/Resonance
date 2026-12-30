@@ -1,19 +1,25 @@
 # Resonance
 
-A Windows desktop workspace where you chair a discussion between Codex and Antigravity. Ask both clients the same question, compare independent replies, then decide what belongs in the project's memory. The interface is in Simplified Chinese.
+A Windows desktop workspace where you chair a discussion with any combination of Codex, Claude Code and Antigravity. Compare independent replies, then decide what belongs in the project's memory. The interface is in Simplified Chinese.
 
 [Download for Windows x64](https://github.com/Wisheez/Resonance/releases/latest) · [中文](README.md) · [Development](CONTRIBUTING.md) · [MIT](LICENSE)
 
-![Discussion with the project panel open, using synthetic data](docs/overview.png)
+![Three independent answers using synthetic data](docs/team.png)
 
 ## First launch
 
 1. Download the **win-x64.zip** asset from a release, extract the entire directory and open `Resonance.exe`. The package includes Node.js, embedded CPython and a PDF reader. Windows 11 x64, .NET Framework 4.8 and the Microsoft Edge WebView2 Runtime are the target environment.
-2. Install and sign in to **both** local clients, `codex.exe` and `agy.exe`. Each sidebar member can check its executable path. A detected executable does not establish authentication. Model compatibility and quotas depend on your provider.
-3. Click **发起讨论** (new discussion). Leave the folder unset for a standalone conversation. Press Ctrl + Enter to submit. The first two answers are independent. By default the app waits for you after every round. Mention `@Codex` or `@Antigravity` to ask one member, or choose **继续一轮** to continue with both.
+2. Install and sign in to one or more local clients. Click **发起讨论 → 添加成员** to select Codex, Claude Code, Antigravity or any combination of them. Expand a row to inspect or select the corresponding native executable. Detection does not verify account access.
+3. Leave the folder unset for a standalone conversation. Press Ctrl + Enter to submit. Members answer independently in the opening round. By default the app waits after every round. Start with `@Codex`, `@Claude` or `@Antigravity` to address one member. Click **继续一轮** to continue with everyone.
 4. Add an existing folder to organize discussions and tasks. Review local Git status, browse supported files, compare answers and export minutes. The app does not fetch remote Git updates. **研究面板** opens the project panel, where you can verify proposed handoff notes before saving.
 
 Only confirmed and enabled memories in the same project directory are selected for future discussions. Pinned notes take precedence. Notes are selected whole within a 3,900-character budget. Earlier turns may be excerpted. **上下文** shows which material was included in requests built by the app. This is not evidence that a model understood every attachment.
+
+## Participants
+
+All seven non-empty combinations of the three supported clients work in discussion mode. Change members between rounds. Older rooms keep their original participants. A mention targets a single turn. Future participants may still see previous public messages and selected materials. For tasks that write files, Codex remains the sole executor after approval. Choose Claude Code or Antigravity to propose and review.
+
+Claude Code requires a current, signed Windows native executable with restricted-mode support. Recent npm installations that ship that binary are detected. Use the unmodified official client and its own authentication flow. See [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance).
 
 ## Updates
 

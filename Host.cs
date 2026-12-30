@@ -166,6 +166,22 @@ internal static class DesktopBridge
         return full;
     }
 
+    public static string ClientName(string client)
+    {
+        if(client=="codex" || client=="agy" || client=="claude") return client+".exe";
+        throw new ArgumentException("不支持这个成员。");
+    }
+
+    public static string ClientPath(string client, string path)
+    {
+        string name = ClientName(client);
+        string full = LocalPath(path);
+        if (!String.Equals(Path.GetFileName(full), name, StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(full) || (File.GetAttributes(full) & FileAttributes.ReparsePoint) != 0)
+            throw new ArgumentException("请选择本机受信任的 " + name + " 文件。");
+        return full;
+    }
+
     public static string[] SelectedFiles(string[] paths)
     {
         if (paths.Length > 8) throw new ArgumentException("每次最多选择 8 个文件。");
@@ -402,6 +418,18 @@ internal sealed class DeskForm : Form
                 if (ready && !quitting) updates.Handle(kind,msg);
                 return;
             }
+            if (kind == "pickClient" || kind == "resetClient")
+            {
+                object key;
+                if (!ready || busy || picking || !msg.TryGetValue("client", out key))
+                {
+                    Post(new {type="clientPicker", message="请先结束当前操作。"});
+                    return;
+                }
+                picking=true;
+                BeginInvoke(new Action(()=>ChooseClient(key as string,kind=="resetClient")));
+                return;
+            }
             if (kind == "pickFolder" || kind == "pickFiles" || kind == "export" || kind == "exportWord")
             {
                 if (!picking)
@@ -433,6 +461,52 @@ internal sealed class DeskForm : Form
             }
         }
         catch (Exception ex) { Fail("无法连接本机协作进程。请重新打开程序。\n" + ex.Message); }
+    }
+
+    // The page can request the native picker for a known client, never a command or a path.
+    void ChooseClient(string client, bool reset)
+    {
+        string message = "";
+        try
+        {
+            string name = DesktopBridge.ClientName(client);
+            if (busy || quitting) return;
+            string full = "";
+            if(!reset)
+            {
+                using (var dlg = new OpenFileDialog {
+                    RestoreDirectory=true, Multiselect=false, CheckFileExists=true,
+                    Title="选择已安装的 " + name, Filter=name+"|"+name
+                })
+                {
+                    if(dlg.ShowDialog(this)!=DialogResult.OK)return;
+                    full=DesktopBridge.ClientPath(client,dlg.FileName);
+                }
+            }
+            string question = reset ? "恢复 " + name + " 自动检测？" :
+                "只应选择官方客户端。今后调用该成员时，将运行以下程序并向其提供选定的讨论内容。\n\n"+full+"\n\n设为本机默认路径？";
+            if (MessageBox.Show(this,question,"成员程序设置",MessageBoxButtons.YesNo,
+                 MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes || busy || quitting) return;
+            var dir=Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"),"DuoDesk");
+            Directory.CreateDirectory(dir);
+            var config=Path.Combine(dir,"clients.json");
+            var values=new Dictionary<string,string>();
+            if(File.Exists(config)){
+                if(new FileInfo(config).Length>65536 || (File.GetAttributes(config)&FileAttributes.ReparsePoint)!=0)
+                    throw new InvalidDataException("客户端路径配置无效。");
+                values=json.Deserialize<Dictionary<string,string>>(File.ReadAllText(config,Program.Utf8));
+                if(values==null)throw new InvalidDataException("无法解析客户端路径配置。");
+            }
+            if(reset)values.Remove(client);else values[client]=full;
+            var temp=Path.Combine(dir,"clients-"+Guid.NewGuid().ToString("N")+".tmp");
+            try{
+                File.WriteAllText(temp,json.Serialize(values),Program.Utf8);
+                if(File.Exists(config))File.Replace(temp,config,null);else File.Move(temp,config);
+            }finally{if(File.Exists(temp))File.Delete(temp);}
+            message=reset?"已恢复自动检测。":"已保存客户端路径。";
+        }
+        catch(Exception ex){message="未变更客户端路径。"+ex.Message;}
+        finally {picking=false;Post(new {type="clientPicker",message=message});}
     }
 
     void PickFolder()
@@ -613,7 +687,7 @@ internal static class FolderDialog
             dialog.GetOptions(out flags);
             // NOCHANGEDIR | PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST | DONTADDTORECENT
             dialog.SetOptions(flags | 8 | 0x20 | 0x40 | 0x800 | 0x02000000);
-            dialog.SetTitle("选择双方共用的项目文件夹");
+            dialog.SetTitle("选择讨论或任务使用的项目文件夹");
             dialog.SetOkButtonLabel("选择文件夹");
             int hr = dialog.Show(owner);
             if (hr == unchecked((int)0x800704C7)) return ""; // User cancelled

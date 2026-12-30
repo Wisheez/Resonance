@@ -213,7 +213,7 @@ const Rich=(()=>{
   }
   function title(value){
     const s=String(value??'').slice(0,4500)
-      .replace(/^\s*(?:[@＠](?:双方|Codex|Antigravity)[，,:：\s]*)?/i,'')
+      .replace(/^\s*(?:[@＠](?:双方|全体|所有人|Codex|Antigravity|agy|Claude(?:[ \t]+Code)?)(?=[，,:：。！？!?、；;\s]|$)[，,:：。！？!?、；;\s]*)?/i,'')
       .replace(/^(?:#|\*|-|>|\x60|\s)+/,'').replace(/\*\*|\x60/g,'')
       .replace(/^(?:你好[，,！!\s]*|(?:能否|可以|请)?(?:你们|双方)?(?:帮我|帮忙|帮我们|请你们|请问|请)(?:一起)?)[，,\s]*/,'')
       .trim().replace(/[ \t]+/g,' ')
@@ -245,7 +245,7 @@ const Rich=(()=>{
   }
   function rememberModels(models={}){
     const choices={}
-    for(const who of ['agy','codex'])choices[who]=modelChoices(who,models?.[who])
+    for(const who of ['agy','codex','claude'])choices[who]=modelChoices(who,models?.[who])
     try{localStorage.setItem(recentKey,JSON.stringify(choices))}catch{}
   }
   function modelPicker(id,value,who){

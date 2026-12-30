@@ -56,6 +56,16 @@ Assert-RejectedInput { $bridge::SelectedFiles(@('\\server\share\sample.txt')) } 
 Assert-RejectedInput { $bridge::SelectedFiles(@($PSCommandPath) * 9) } 'excess attachments'
 Write-Output 'PASS local multi-selection, normalization, path and count checks'
 
+foreach ($id in @('codex','claude','agy')) {
+    if ($bridge::ClientName($id) -ne ($id+'.exe')) { throw 'Unexpected client name.' }
+}
+Assert-RejectedInput { $bridge::ClientName('other') } 'unrecognized client'
+Assert-RejectedInput { $bridge::ClientPath('claude', $exe) } 'unrelated program'
+Assert-RejectedInput { $bridge::ClientPath('claude', 'claude.exe') } 'relative client'
+Assert-RejectedInput { $bridge::ClientPath('codex', '\\example\folder\codex.exe') } 'UNC client'
+Assert-RejectedInput { $bridge::ClientPath('agy', $PSCommandPath) } 'script as client'
+Write-Output 'PASS restricted client picker, no executable started'
+
 $doc = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p/></w:body></w:document>'
 $payload = New-WordFixture $doc
 if ([Convert]::ToBase64String($bridge::DecodeWord($payload)) -cne $payload) { throw 'Word bytes changed.' }

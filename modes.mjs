@@ -1,5 +1,16 @@
 import {redact} from './adapters.mjs'
 
+export const agentIds=Object.freeze(['agy','codex','claude'])
+export const defaultMembers=Object.freeze(['agy','codex'])
+
+// A missing roster is a v3 room. An explicit empty, duplicate or unknown selection is an error.
+export function checkedMembers(value=defaultMembers){
+  if(!Array.isArray(value)||!value.length||value.length>agentIds.length||
+     new Set(value).size!==value.length||!Array.from(value).every(id=>agentIds.includes(id)))
+    throw new Error('请至少选择一位成员，不能包含重复或未知成员。')
+  return [...value]
+}
+
 // Turn style is advisory. It never sets transport, model, tool, filesystem or approval options.
 const style = Object.freeze({
   hosted:'主持人模式。回答当前问题，保留分歧，将下一步选择留给主持人。',
@@ -10,9 +21,9 @@ const style = Object.freeze({
   adviser:'导师模拟。像导师在组会中一样追问核心假设，指出优先级，并提出一个需要主持人判断的具体问题。'
 })
 const angles = Object.freeze({
-  debate:{codex:'优先检查推断、方法与对照。',agy:'优先检查科学解释、适用范围和替代假说。'},
-  review:{codex:'侧重方法、复现和统计依据。',agy:'侧重问题定位、文献依据和论证结构。'},
-  adviser:{codex:'侧重可执行性与验证标准。',agy:'侧重研究意义与论文答辩。'}
+  debate:{codex:'优先检查推断、方法与对照。',agy:'优先检查科学解释、适用范围和替代假说。',claude:'优先寻找反例，检查证据链和关键假设。'},
+  review:{codex:'侧重方法、复现和统计依据。',agy:'侧重问题定位、文献依据和论证结构。',claude:'侧重证据边界、论证一致性及可操作的修改意见。'},
+  adviser:{codex:'侧重可执行性与验证标准。',agy:'侧重研究意义与论文答辩。',claude:'侧重研究范围、时间安排和关键决策。'}
 })
 function readRole(value=''){
   if(typeof value!=='string'||value.length>200||/[\0\u202a-\u202e\u2066-\u2069]/u.test(value))
@@ -25,13 +36,15 @@ export function discussionOptions(m={},previous={}){
   const discussionMode=Object.hasOwn(m,'discussionMode')?m.discussionMode:(previous.discussionMode??'hosted')
   if(typeof discussionMode!=='string'||!Object.hasOwn(style,discussionMode))throw new Error('未知讨论模式。')
   const roles=Object.hasOwn(m,'roles')?m.roles:(previous.roles??{})
-  if(!roles||typeof roles!=='object'||Array.isArray(roles)||Object.keys(roles).some(k=>!['agy','codex'].includes(k)))
-    throw new Error('请分别设置 Codex 和 Antigravity 的角色。')
-  return {discussionMode,roles:{agy:readRole(roles.agy),codex:readRole(roles.codex)}}
+  if(!roles||typeof roles!=='object'||Array.isArray(roles)||Object.keys(roles).some(k=>!agentIds.includes(k)))
+    throw new Error('请按成员 ID 分别设置角色。')
+  const members=checkedMembers(m.members===undefined?previous.members:m.members)
+  const keys=agentIds.filter(id=>members.includes(id)||Object.hasOwn(roles,id))
+  return {discussionMode,roles:Object.fromEntries(keys.map(id=>[id,readRole(roles[id])]))}
 }
 
 export function modePrompt(room,agent){
-  if(agent!=='codex'&&agent!=='agy')throw new Error('未知发言成员。')
+  if(!agentIds.includes(agent))throw new Error('未知发言成员。')
   const job=room.job||{}
   // Keep summaries and citation checks neutral. Never import later role changes into a historical redo.
   if(job.type==='summary'||job.type==='verify')return ''

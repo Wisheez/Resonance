@@ -58,6 +58,32 @@ function fixture(t) {
   return ctx
 }
 
+test('Claude Code 可独立提案和验收，写入仍须批准且只给 Codex',async t=>{
+  const c=fixture(t)
+  c.ws.api.detect=()=>({codex:'fake',claude:'fake'})
+  await c.ws.handle({type:'checkClients',manual:'claude'})
+  assert.equal(c.events.at(-1).manual,'claude')
+  assert.equal(c.events.at(-1).clients.claude,true)
+  await c.ws.handle({type:'create',advisor:'claude',text:goal,path:c.dir})
+  assert.equal(c.current().advisor,'claude')
+  assert.deepEqual(c.calls.map(v=>v.agent),['claude','codex'])
+  await c.act('execute',{advisor:'agy'})
+  assert.equal(c.calls.length,2)
+  await c.act('execute',{confirmed:true,advisor:'agy'})
+  assert.deepEqual(c.calls.map(v=>v.agent),['claude','codex','codex','claude'])
+  assert.ok(c.calls.every(v=>v.prompt.includes('Claude Code')&&!v.prompt.includes('Antigravity')))
+  assert.equal(c.current().state,'reviewed')
+})
+
+test('不允许通过任务参数把执行者也指定为验收者',async t=>{
+  const c=fixture(t)
+  for(const advisor of ['codex','other','',null]){
+    await c.ws.handle({type:'create',advisor,text:goal,path:c.dir})
+    assert.equal(c.events.at(-1).type,'error')
+  }
+  assert.equal(c.calls.length,0)
+})
+
 test('在启动检测失败后可原地重查，创建前复核，不因缺少客户端留下半个任务', async t=>{
   const c=fixture(t)
   c.ws.api.detect=()=>({agy:'',codex:'codex.exe'})

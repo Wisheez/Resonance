@@ -180,7 +180,7 @@ const Research=(()=>{
     '<label><input id="kbPinned" type="checkbox" '+(n?.pinned||handover?'checked':'')+'>置顶</label><label><input id="kbEnabled" type="checkbox" '+(n?.enabled===false?'':'checked')+'>启用继承</label></div>'+
     '<label class="r-field">核对后保存的内容<textarea class="r-input" rows="5" maxlength="1200" id="memoryText" placeholder="写下研究目标、适用条件或待验证的问题…">'+esc(memo)+'</textarea></label>'+
     '<label class="r-field">依据或来源（选填）<input class="r-input" maxlength="240" id="kbReference" placeholder="如表名、页码、提交号、会议日期" value="'+esc(n?.reference||'')+'"></label>'+
-    '<p class="kb-explain">'+(e?.text?.length>1200?'长发言只取前 1,200 字，请核对。':'')+'启用后，同目录讨论可将这条记忆发送给双方。确认的是记录内容，假设不会因此视作结论。</p>'+
+    '<p class="kb-explain">'+(e?.text?.length>1200?'长发言只取前 1,200 字，请核对。':'')+'启用后，同目录讨论可将这条记忆发送给所选成员。确认的是记录内容，假设不会因此视作结论。</p>'+
     (!n&&!e&&!handover&&t?'<div class="kb-access">'+row('manage','管理已有记忆（'+t.memories.length+'）','book')+row('trace','上下文清单','layers')+'</div>':'')
    modal(title,body,()=>{
      const text=$('memoryText').value.trim()
@@ -197,9 +197,9 @@ const Research=(()=>{
    const lines=['议题 · '+t.title]
    if(s)lines.push('阶段总结摘录（待核对）\n'+s.text.slice(0,470))
    if(chosen.length)for(const e of chosen)lines.push((e.tag||'收藏')+' · '+e.text.slice(0,125))
-   else if(!s)for(const w of ['codex','agy']){
+   else if(!s)for(const w of Members.selected(t)){
      const e=current.findLast(e=>e.who===w)
-     if(e)lines.push(names[w]+' 观点摘录（待核对）\n'+e.text.slice(0,270))
+     if(e)lines.push(names[w]+' 观点摘录（待核对）\n'+e.text.slice(0,245))
    }
    lines.push('下一步 · 请补充需要继续核对的问题')
    edit(t,null,null,true)

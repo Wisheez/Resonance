@@ -19,7 +19,10 @@ const result = { event: 'result', result: { status: 'SUCCESS', response: '通过
 // Synthetic executables and a mocked child mean tests never contact either model.
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'duodesk-cli-'))
-  const before = { PATH: process.env.PATH, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE:process.env.USERPROFILE }
+  const before = { PATH: process.env.PATH, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE:process.env.USERPROFILE,
+    APPDATA:process.env.APPDATA, npm_config_prefix:process.env.npm_config_prefix }
+  process.env.APPDATA = root
+  process.env.npm_config_prefix = root
   process.env.USERPROFILE = root
   process.env.PATH = root
   process.env.LOCALAPPDATA = root
@@ -75,9 +78,10 @@ test('detect finds absolute executables and handles missing CLI', t => {
   assert.deepEqual(detect(), {
     agy: path.join(root, windows ? 'agy.exe' : 'agy'),
     codex: path.join(root, windows ? 'codex.exe' : 'codex'),
+    claude: '',
   })
   process.env.PATH = '.'
-  assert.deepEqual(detect(), { codex: '', agy: '' })
+  assert.deepEqual(detect(), { codex: '', agy: '', claude: '' })
   if (!windows) return
   const dir = path.join(root, 'OpenAI', 'Codex', 'bin')
   for (const [name, time] of [['first', 10], ['latest', 20]]) {

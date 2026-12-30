@@ -13,4 +13,4 @@ The MIT license at the repository root covers the original Resonance code. Third
 
 Only Marked is checked into the source tree. The build script restores the SDK and runtimes from pinned upstream files. Their notices are preserved in the extracted application.
 
-The separately installed Edge WebView2 Runtime, Git, Codex CLI and Antigravity CLI are not packaged. Product names identify compatible clients. This project does not confer service access or redistribute authentication material.
+The separately installed Edge WebView2 Runtime, Git, Codex CLI, Claude Code and Antigravity CLI are not packaged. Product names identify compatible clients. This independent project does not confer service access or redistribute authentication material. The illustrated participant marker for Claude Code is an original generic icon, not an official logo.

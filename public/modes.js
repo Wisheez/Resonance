@@ -11,6 +11,16 @@ const Modes=(()=>{
   }
   const cache=new Map(), notes=new Map(), pendingDraft='draft:standalone'
   let armed=null,flow=null,clock=null,automated=false
+  const legacy=['agy','codex'],known=[...legacy,'claude']
+  const unique=ids=>[...new Set(ids.filter(id=>known.includes(id)))]
+  // Old rooms always keep their original pair, independent of the new-room defaults.
+  function roster(t){
+    const ids=t?t.members:(typeof Members!=='undefined'?Members.selected():legacy)
+    return Array.isArray(ids)?unique(ids):legacy
+  }
+  const signature=ids=>[...ids].sort().join(':')
+  const selectedRoles=(v,ids)=>Object.fromEntries(ids.map(id=>[id,safeText(v?.roles?.[id])]))
+  const guard=(k,t,ids)=>armed?.scope===k&&armed.owner===(t?.id||null)&&armed.roster===signature(ids)
   const cleanCwd=cwd=>String(cwd||'').replaceAll('/','\\').replace(/\\+$/,'').toLowerCase()
   function scope(cwd,t){
     if(t?.standalone)return 'room:'+t.id
@@ -18,9 +28,9 @@ const Modes=(()=>{
   }
   const key=k=>'resonance.modes.v1.'+k
   const safeText=s=>typeof s==='string'?s.trim().slice(0,200):''
-  function valid(v){
+  function valid(v,ids=known){
     return {discussionMode:Object.hasOwn(styles,v?.discussionMode)?v.discussionMode:'hosted',
-      roles:{agy:safeText(v?.roles?.agy),codex:safeText(v?.roles?.codex)}}
+      roles:selectedRoles(v,ids)}
   }
   function options(cwd,t){
     const k=scope(cwd,t)
@@ -40,11 +50,11 @@ const Modes=(()=>{
   }
   function caption(cwd,t){
     const v=options(cwd,t)
-    const count=armed?.scope===scope(cwd,t)&&armed.owner===(t?.id||null)?armed.count:0
+    const count=guard(scope(cwd,t),t,roster(t))?armed.count:0
     return styles[v.discussionMode][0]+(count?' · '+count+' 轮':'')
   }
   function refresh(cwd,t){
-    if(armed&&(armed.scope!==scope(cwd,t)||armed.owner!==(t?.id||null)))armed=null
+    if(armed&&!guard(scope(cwd,t),t,roster(t)))armed=null
     const text=caption(cwd,t)
     for(const el of document.querySelectorAll('[data-mode-caption]'))el.textContent=text
   }
@@ -66,37 +76,41 @@ const Modes=(()=>{
     if(t?.mode!=='room')t=null
     cwd=t?.cwd||cwd
     const k=scope(cwd,t),v=options(cwd,t)
+    const ids=roster(t)
+    if(!ids.length)return toast('请先选择参与讨论的成员。')
     if(flow)stopAuto('已取消后续自动发言。')
     const picker=Object.entries(styles).map(([id,[name]])=>'<option value="'+id+'" '+(v.discussionMode===id?'selected':'')+'>'+name+'</option>').join('')
-    const count=armed?.scope===k&&armed.owner===(t?.id||null)?armed.count:1
+    const count=guard(k,t,ids)?armed.count:1
     const rounds=Array.from({length:5},(_,i)=>'<option value="'+(i+1)+'" '+(count===i+1?'selected':'')+'>'+(i?('共 '+(i+1)+' 轮'):'只发言一轮')+'</option>').join('')
-    function role(id,label){
-      return '<label class="r-field">'+label+' 的分析视角<textarea class="r-input" id="role-'+id+'" rows="2" maxlength="200" placeholder="选填，沿用模式默认分工">'+esc(v.roles[id])+'</textarea></label>'
+    function role(id){
+      return '<label class="r-field mode-angle"><span>'+ava(id)+esc(names[id])+' 的分析视角</span><textarea class="r-input" id="role-'+id+'" rows="2" maxlength="200" placeholder="选填，留空沿用模式默认视角">'+esc(v.roles[id])+'</textarea></label>'
     }
     const body='<div class="modes-settings"><div class="modes-grid">'+
       '<label class="r-field">讨论方式<select id="discussionMode">'+picker+'</select></label>'+
-      '<label class="r-field">下次双方发言<select id="modeRounds">'+rounds+'</select></label></div>'+
+      '<label class="r-field">下次发言轮数<select id="modeRounds">'+rounds+'</select></label></div>'+
       '<p id="modeHelp"></p><p id="modeAutoHelp"></p>'+
-      role('codex','Codex')+role('agy','Antigravity')+
+      ids.map(role).join('')+
       '<p>'+(k.startsWith('folder:')?'同一项目目录下共用模式与角色。':'模式和角色仅供这场独立讨论使用。')+
-      '单独点名不接续，轮数只对下一次双方发言有效。请勿输入密钥。</p></div>'
+      '连续轮数只对下次全员发言有效。单独点名或更换成员后不接续。请勿输入密钥。</p></div>'
     modal('讨论模式与角色',body,()=>{
-      const v=valid({discussionMode:$('discussionMode').value,roles:{codex:$('role-codex').value,agy:$('role-agy').value}})
+      const roles=Object.fromEntries(ids.map(id=>[id,$('role-'+id).value]))
+      const next=valid({discussionMode:$('discussionMode').value,roles},ids)
       const sensitive=/(?:密码|密钥|password|api[_-]?key|secret|token|authorization|cookie)\s*[:：=＝]|(?:sk-|gh[pousr]_|github_pat_|Bearer\s+)[\w.-]{6,}|PRIVATE KEY|[\0\u202a-\u202e\u2066-\u2069]/i
-      if(Object.values(v.roles).some(role=>sensitive.test(role)))return toast('角色中疑似含有凭据或控制字符，未保存。')
+      if(Object.values(next.roles).some(role=>sensitive.test(role)))return toast('角色中疑似含有凭据或控制字符，未保存。')
       const n=Number($('modeRounds').value)
-      remember(k,v)
-      armed=v.discussionMode!=='hosted'&&Number.isInteger(n)&&n>=2&&n<=5?{scope:k,count:n,owner:t?.id||null}:null
+      remember(k,{discussionMode:next.discussionMode,roles:{...v.roles,...next.roles}})
+      armed=next.discussionMode!=='hosted'&&Number.isInteger(n)&&n>=2&&n<=5?
+        {scope:k,count:n,owner:t?.id||null,roster:signature(ids)}:null
       refresh(cwd,t)
-      if(armed)toast('下次双方共发言 '+n+' 轮。输入或点击暂停即可取消自动接续。')
+      if(armed)toast('已设定 '+n+' 轮，共 '+n*ids.length+' 次发言。输入或点击暂停可取消接续。')
     },'保存设置')
     const update=()=>{
       const id=$('discussionMode').value,limit=$('modeRounds')
       limit.disabled=id==='hosted'
       if(limit.disabled)limit.value='1'
-      $('modeHelp').textContent=styles[id][1]
+      $('modeHelp').textContent=ids.length===1&&id==='free'?'每轮补充一个新角度，围绕同一个问题深入讨论。':styles[id][1]
       $('modeAutoHelp').hidden=limit.value==='1'
-      $('modeAutoHelp').textContent='含下一轮在内，最多调用 '+(Number(limit.value)*2)+' 次模型。每轮结束后留出 10 秒供你插话。切换讨论、暂停或出错后不再接续。'
+      $('modeAutoHelp').textContent=ids.length+' 位成员，最多调用 '+(Number(limit.value)*ids.length)+' 次模型。每轮结束后留出 10 秒供你插话。切换讨论、暂停或出错后不再接续。'
     }
     $('modeRounds').onchange=update
     $('discussionMode').onchange=update
@@ -104,12 +118,12 @@ const Modes=(()=>{
   }
 
   function payload(cwd,t,target){
-    const k=scope(cwd,t),v=options(cwd,t)
+    const k=scope(cwd,t),ids=roster(t),v=valid(options(cwd,t),ids)
     if(automated&&flow?.id===t?.id&&flow)return v
-    const count=armed?.scope===k&&armed.owner===(t?.id||null)?armed.count:1
+    const count=guard(k,t,ids)?armed.count:1
     cancel()
     if(count>1&&v.discussionMode!=='hosted'&&(!target||target==='both')){
-      flow={key:k,id:t?.id||null,start:(t?.round||0)+1,expected:(t?.round||0)+1,total:count,stage:'waiting'}
+      flow={key:k,id:t?.id||null,start:(t?.round||0)+1,expected:(t?.round||0)+1,total:count,stage:'waiting',roster:signature(ids)}
     }
     return v
   }
@@ -163,7 +177,7 @@ const Modes=(()=>{
     const tick=()=>{
       if(flow!==current)return
       const input=$('roomText'),btn=document.querySelector('#dock [data-action="r-continue"]')
-      if(document.hidden||$('modal')?.open||task?.id!==current.id||task.state!=='listening'||task.rev!==expectedRev||
+      if(document.hidden||$('modal')?.open||task?.id!==current.id||task.state!=='listening'||task.rev!==expectedRev||signature(roster(task))!==current.roster||
          busy||offline||!input||input.value.length||document.activeElement===input||
          $('quoteBox')?.childElementCount||$('chatFiles')?.childElementCount||$('rTarget')?.value!=='both'||
          !btn||btn.disabled||btn.closest('[hidden]')||!$('modeStatus')||$('modeStatus').hidden){
@@ -183,7 +197,7 @@ const Modes=(()=>{
     refresh(t.cwd,t)
     if(t.state==='listening')applyNote(t)
     if(!flow)return
-    if(document.hidden||$('modal')?.open||!$('modeStatus')||
+    if(document.hidden||$('modal')?.open||!$('modeStatus')||flow.roster!==signature(roster(t))||
       (flow.id?flow.id!==t.id:flow.key!==scope(t.standalone?'':t.cwd,null))||t.round!==flow.expected||
       !['listening','speaking'].includes(t.state))return cancel()
     if(t.state==='speaking'){
@@ -213,24 +227,36 @@ const Modes=(()=>{
 
   function compare(t){
     if(!t||!t.entries)return
-    const entries=t.entries.filter(e=>!e.superseded&&e.kind==='answer'&&['codex','agy'].includes(e.who))
+    const entries=t.entries.filter(e=>!e.superseded&&e.kind==='answer'&&known.includes(e.who))
     const rounds=[...new Set(entries.map(e=>e.round))].sort((a,b)=>b-a)
     if(!rounds.length)return toast('等待成员发表观点后再进行对比。')
     const rows=rounds.map(n=>'<option value="'+Number(n)+'">第 '+Number(n)+' 轮</option>').join('')
     modal('观点对比','<div class="mode-compare"><div class="mode-compare-top"><select id="compareRound" aria-label="对比轮次">'+rows+
-      '</select><span>按本轮公开回答并列，统计含重试和补充调用</span></div><div class="modes-grid" id="compareBody"></div></div>')
+      '</select><span id="compareInfo"></span></div><div class="modes-grid" id="compareBody"></div></div>')
     function draw(){
       const round=Number($('compareRound').value)
-      $('compareBody').innerHTML=['codex','agy'].map(who=>{
-        const calls=t.calls.filter(c=>c.round===round&&c.who===who)
-        const answers=entries.filter(e=>e.round===round&&e.who===who)
-        const measured=calls.filter(c=>Number.isFinite(c.usage?.input)&&Number.isFinite(c.usage?.output))
+      const publicReplies=entries.filter(e=>e.round===round)
+      const roundCalls=(t.calls||[]).filter(c=>c.round===round&&known.includes(c.who))
+      // Branches retain their earlier speakers but need not retain the original call log.
+      const ids=unique([...publicReplies,...roundCalls].map(item=>item.who))
+      const count=unique(publicReplies.map(e=>e.who)).length
+      $('compareInfo').textContent=count+' 位成员已发言'+(roundCalls.length?' · 统计含本轮重试和补充调用':' · 未保留本轮调用记录')
+      $('compareBody').dataset.columns=String(ids.length)
+      $('compareBody').innerHTML=ids.map(who=>{
+        const calls=roundCalls.filter(c=>c.who===who)
+        const answers=publicReplies.filter(e=>e.who===who)
+        const measured=calls.filter(c=>Number.isFinite(c.usage?.input)&&c.usage.input>=0&&Number.isFinite(c.usage?.output)&&c.usage.output>=0)
         const tokens=measured.reduce((sum,c)=>sum+c.usage.input+c.usage.output,0)
         const timed=calls.filter(c=>Number.isFinite(c.at)&&Number.isFinite(c.end))
         const seconds=(timed.reduce((v,c)=>v+Math.max(c.end-c.at,0),0)/1000).toFixed(1)
-        const stats=[calls.length+' 次调用',timed.length?seconds+' 秒':'',measured.length?tokens.toLocaleString('zh-CN')+' tokens'+(measured.length<calls.length?'（部分）':''):'无用量报告'].filter(Boolean).join(' · ')
-        return '<section><h3>'+ava(who)+esc(names[who])+'</h3><small>'+stats+'</small>'+
-          (answers.length?answers.map(e=>'<div class="body">'+format(e.text)+'</div>').join(''):'<p>本轮没有这位成员的完整回答。</p>')+'</section>'
+        const stats=[calls.length+' 次调用',timed.length?seconds+' 秒'+(timed.length<calls.length?'（部分）':''):'',
+          measured.length?tokens.toLocaleString('zh-CN')+' tokens'+(measured.length<calls.length?'（部分）':''):'无用量报告'].filter(Boolean).join(' · ')
+        const answer=e=>'<div class="body">'+format(e.text)+'</div>'
+        const earlier=answers.length>1?'<details class="mode-earlier"><summary>本轮较早的回答（'+(answers.length-1)+'）</summary>'+
+          answers.slice(0,-1).map(answer).join('')+'</details>':''
+        return '<section data-speaker="'+who+'"><h3>'+ava(who)+esc(names[who])+'</h3>'+
+          (calls.length?'<small>'+stats+'</small>':'')+
+          (answers.length?answer(answers.at(-1))+earlier:'<p>本轮没有这位成员的完整回答。</p>')+'</section>'
       }).join('')
     }
     $('compareRound').onchange=draw;draw()

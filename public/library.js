@@ -172,7 +172,7 @@ const Library=(()=>{
       '<div class="lib-top"><strong title="'+esc(cwd)+'">'+icon('folder')+'<span>'+esc(base(cwd))+'</span></strong>'+
       '<button class="subtle" type="button" id="libRefresh">'+icon('redo')+'刷新</button></div>'+
       '<div id="libGit" role="status"></div><div class="lib-note">仅查看本地状态，未从远程拉取。'+
-      (s.attach?'发送后双方可访问原文件，请先核对内容。':'仅列出支持的资料和普通目录。')+'</div>'+
+      (s.attach?'发送后所选成员可访问原文件，请先核对内容。':'仅列出支持的资料和普通目录。')+'</div>'+
       '<div class="lib-grid"><div class="lib-left"><label class="lib-search">'+icon('search')+'<input id="libFilter" type="search" maxlength="120" placeholder="筛选已展开目录" aria-label="筛选已展开目录"></label>'+
       '<div id="libList" aria-label="项目文件"></div></div><div id="libPreview" tabindex="0"></div></div>'+
       (s.attach?'<div id="libSelected"></div>':'')+'<div id="libHint" role="status"></div></div>',null,'关闭')

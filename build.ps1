@@ -101,8 +101,9 @@ foreach ($f in @('Resonance.exe','LICENSE','README.md','README.en.md','THIRD_PAR
     'references.mjs','repo.mjs','rooms.mjs','workflow.mjs')) { $payload.Add($f) }
 foreach ($f in @('agy.svg','app.js','codex.svg','index.html','library.css','library.js','marked-LICENSE.md',
     'marked.umd.js','modes.css','modes.js','orbit.svg','projects.css','projects.js','research.css','research.js',
-    'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css','updates.css','updates.js')) { $payload.Add("public\$f") }
-foreach ($f in 'overview.png','context.png','modes.png') { $payload.Add("docs\$f") }
+    'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css','updates.css','updates.js',
+    'claude.svg','members.js','members.css')) { $payload.Add("public\$f") }
+foreach ($f in 'overview.png','context.png','modes.png','members.png','team.png') { $payload.Add("docs\$f") }
 $dist=Join-Path $root 'dist'
 [void](New-Item -ItemType Directory -Path $dist -Force)
 $file=Join-Path $dist "Resonance-$version-win-x64.zip"

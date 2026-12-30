@@ -3,6 +3,7 @@ import path from 'node:path'
 import { redact } from './adapters.mjs'
 import { createHash } from 'node:crypto'
 import { people } from './discussion.mjs'
+import { agentIds } from './modes.mjs'
 import { officePreview, wordArchive } from './office.mjs'
 import { pdfPreview } from './pdf-preview.mjs'
 
@@ -142,7 +143,7 @@ function minutes(t) {
   const add = (style, text, extra) => { if (text) rows.push({ style, text, ...extra }) }
   const entries = t.entries.filter(e => visible(e) &&
     (e.kind === 'summary' || (e.kind === 'user' && e.who === 'me') ||
-      (e.kind === 'answer' && ['agy', 'codex'].includes(e.who))))
+      (e.kind === 'answer' && agentIds.includes(e.who))))
   const ids = new Set(entries.map(e => e.id))
   const topic = line(t.title)
   add('Title', topic ? '讨论纪要　' + topic : '讨论纪要')

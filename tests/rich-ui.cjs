@@ -101,21 +101,27 @@ process.env.TEMP=process.env.TMP=process.env.TMPDIR=qa
     await show('a'.repeat(93000)+'<img src=x>')
     assert.equal(await q('img').count(),0)
     const models=await p.evaluate(()=>{
-      window.task={models:{codex:'current-model'},calls:[{who:'agy',model:'test/provider-model'},{who:'codex',model:'other-model'}]}
-      window.tasks=[{models:{agy:'previously-selected'}}]
-      Rich.rememberModels({codex:'test:stable',agy:'sk-LESS_THAN_REAL_TOKEN'})
+      window.task={models:{codex:'current-model'},calls:[{who:'agy',model:'test/provider-model'},{who:'codex',model:'other-model'},{who:'claude',model:'claude-history'}]}
+      window.tasks=[{models:{agy:'previously-selected',claude:'claude-project'}}]
+      Rich.rememberModels({codex:'test:stable',agy:'sk-LESS_THAN_REAL_TOKEN',claude:'test/recent-claude'})
+      Rich.rememberModels({codex:'test:stable'})
       const dialog=document.getElementById('modal')
-      dialog.innerHTML=Rich.modelPicker('codexModel','test:stable','codex')+Rich.modelPicker('agyModel','" onfocus="fake','agy')
+      dialog.innerHTML=Rich.modelPicker('codexModel','test:stable','codex')+Rich.modelPicker('agyModel','" onfocus="fake','agy')+
+        Rich.modelPicker('claudeModel','','claude')
       dialog.showModal()
       return [...dialog.querySelectorAll('datalist')].map(d=>[...d.options].map(o=>o.value))
     })
-    assert.deepEqual(models,[['test:stable','current-model','other-model'],['test/provider-model','previously-selected']])
+    assert.deepEqual(models,[['test:stable','current-model','other-model'],['test/provider-model','previously-selected'],
+      ['test/recent-claude','claude-history','claude-project']])
     assert.equal(await p.locator('input[onfocus]').count(),0)
     await p.locator('[data-rich-default=codexModel]').click()
     assert.equal(await p.locator('#codexModel').inputValue(),'')
     await p.locator('#codexModel').fill('my-custom-name')
     assert.equal(await p.locator('#codexModel').inputValue(),'my-custom-name')
     assert.equal(await p.evaluate(()=>Rich.title('请帮我比较甲井和乙井的误差。后续要求')), '比较甲井和乙井的误差')
+    for(const label of ['Claude Code','Claude','Codex','Antigravity','agy','全体','双方','所有人']){
+      assert.equal(await p.evaluate(label=>Rich.title('@'+label+' 请比较不同岩相。'),label),'比较不同岩相')
+    }
     const copied=await p.evaluate(async()=>{
       const output=[]
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>output.push(value)}})

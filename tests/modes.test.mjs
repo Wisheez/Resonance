@@ -82,7 +82,8 @@ function demo(){
       querySelectorAll:()=>[],getElementById:node,addEventListener:(n,f)=>handlers[n]=f},
     window:{addEventListener(){}},MutationObserver:class{observe(){}},
     localStorage:{setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k)},
-    $:node,esc:s=>s,toast:()=>{},modal:(_a,_b,accept)=>accepted=accept,
+    $:node,esc:s=>s,ava:()=>'',names:{agy:'Antigravity',codex:'Codex',claude:'Claude Code'},
+    toast:()=>{},modal:(_a,_b,accept)=>accepted=accept,
     setInterval:fn=>{timers.add(fn);return fn},clearInterval:fn=>timers.delete(fn),
     task:null,busy:null,offline:false,Room:{currentFolder:()=>null}
   }
@@ -134,8 +135,22 @@ test('定向、失败、离开、暂停、插话、未发送材料、窗口隐�
     const d=demo();d.configure(5);d.step(1);d.step(1,'listening');interrupt(d);d.tick(180)
     assert.equal(d.starts(),0)
   }
-  for(const [target,state] of [['agy','listening'],['codex','listening'],['both','halted'],['both','archived']]){
+  for(const [target,state] of [['agy','listening'],['codex','listening'],['claude','listening'],['both','halted'],['both','archived']]){
     const d=demo();d.configure(5);d.step(1,'speaking',target);d.step(1,state,target);d.tick(20)
     assert.equal(d.starts(),0)
   }
+})
+
+test('已确认的接续轮数不能沿用到添加或退出成员后的讨论',()=>{
+  const d=demo()
+  d.configure(4)
+  d.step(1);d.step(1,'listening')
+  d.box.task.members=['agy','codex','claude']
+  d.tick(20)
+  assert.equal(d.starts(),0)
+  const single=demo()
+  single.box.Members={selected:()=>['claude']}
+  single.configure(2)
+  const current=single.box.modes.payload('D:\\sample',null)
+  assert.deepEqual(Object.keys(current.roles),['claude'])
 })

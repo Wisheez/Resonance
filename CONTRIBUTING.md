@@ -13,7 +13,7 @@ npm run test:ui
 ./tests/desktop.test.ps1
 ```
 
-The seven headless UI suites use Playwright with an installed Edge. To use a different installation, set `RESONANCE_EDGE` to the absolute path of its `msedge.exe`. The desktop smoke test uses a temporary WebView profile and SQLite databases. The regular suites use mock clients. **Do not run live-smoke.mjs in CI**. That opt-in script contacts actual model services and can consume account quota.
+The headless UI suites use Playwright with an installed Edge. To use a different installation, set `RESONANCE_EDGE` to the absolute path of its `msedge.exe`. The desktop smoke test uses a temporary WebView profile and SQLite databases. The regular suites use mock clients. **Never run the live scripts in CI**. The opt-in `tests/live-three.mjs --synthetic-live` requests one synthetic round from all three clients. The older `tests/live-smoke.mjs` uses the original pair. Both can consume account quota.
 
 ## Maintaining an upstream release
 

@@ -1,10 +1,65 @@
 import childProcess from 'node:child_process'
-import { readdirSync, statSync } from 'node:fs'
+import { readdirSync, statSync, lstatSync, realpathSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 
 const windows = process.platform === 'win32'
 const maxLine = 16 * 1024 * 1024
+const agents = ['codex', 'agy', 'claude']
+
+function localPath(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || /^[\\/]{2}/.test(file) ||
+      /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(file) ||
+      file.split(/[\\/]/).some(s => /[. ]$/.test(s))) return false
+  return !windows || (/^[a-z]:[\\/]/i.test(file) && !file.slice(2).includes(':'))
+}
+
+// Only the desktop host writes these overrides. A broken override is never
+// silently replaced with another installation or a shell wrapper on PATH.
+function clientOverrides(local) {
+  if (!localPath(local)) return {}
+  const file = path.join(local, 'DuoDesk', 'clients.json')
+  try {
+    const st = lstatSync(file)
+    if (!st.isFile() || st.size > 65536) return null
+    const data = JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null
+  } catch (e) { return e.code === 'ENOENT' ? {} : null }
+}
+
+function configured(agent, file) {
+  const code = 'EINVAL'
+  if (!localPath(file) || path.basename(file).toLowerCase() !== agent + '.exe')
+    return { custom:true, path:'', code }
+  try {
+    if (!lstatSync(file).isFile() || !localPath(realpathSync.native(file)) ||
+        path.basename(realpathSync.native(file)).toLowerCase() !== agent + '.exe')
+      return { custom:true, path:file, code }
+    return { custom:true, path:file, code:'' }
+  } catch (error) { return { custom:true, path:file, code:error.code || 'EUNKNOWN' } }
+}
+
+function claudeCandidates(dirs, profile, local) {
+  const files = []
+  if (localPath(profile)) files.push(path.join(profile,'.local','bin',windows ? 'claude.exe' : 'claude'))
+  if (!windows) return files
+  if (localPath(local)) files.push(path.join(local,'Programs','ClaudeCode','claude.exe'))
+  const prefix = new Set(dirs.filter(localPath))
+  if (localPath(process.env.npm_config_prefix)) prefix.add(process.env.npm_config_prefix)
+  if (localPath(process.env.APPDATA)) prefix.add(path.join(process.env.APPDATA,'npm'))
+  if (localPath(profile)) prefix.add(path.join(profile,'AppData','Roaming','npm'))
+  // Modern npm installs put only .cmd/.ps1 shims on PATH. Do not read or
+  // invoke those shims or accept an arbitrary package.json "bin" command.
+  const native = 'claude-code-win32-' + (process.arch === 'arm64' ? 'arm64' : 'x64')
+  for (const dir of prefix) {
+    const scope = path.join(dir,'node_modules','@anthropic-ai')
+    const root = path.join(scope,'claude-code')
+    files.push(path.join(root,'bin','claude.exe'),
+      path.join(root,'node_modules','@anthropic-ai',native,'claude.exe'),
+      path.join(scope,native,'claude.exe'))
+  }
+  return files
+}
 
 function mtime(file) {
   try {
@@ -21,7 +76,8 @@ export function detect(details = {}) {
   const profile = process.env.USERPROFILE
   const dirs = (process.env.PATH || '').split(path.delimiter)
     .map(dir => dir.trim().replace(/^"|"$/g, '')).filter(dir => path.isAbsolute(dir))
-  const installed = { codex: [], agy: [] }
+  const custom = clientOverrides(local)
+  const installed = { codex: [], agy: [], claude: claudeCandidates(dirs, profile, local) }
   const roots = new Set([local, profile && path.join(profile, 'AppData', 'Local')])
   for (const base of roots) {
     if (!windows || !base || !path.isAbsolute(base)) continue
@@ -37,6 +93,12 @@ export function detect(details = {}) {
     } catch { /* Fall back to explicitly installed CLI executables. */ }
   }
   for (const agent of Object.keys(installed)) {
+    if (!custom || Object.hasOwn(custom,agent)) {
+      const chosen = configured(agent,custom?.[agent])
+      installed[agent] = chosen.code ? '' : chosen.path
+      details[agent] = chosen
+      continue
+    }
     installed[agent].push(...dirs.map(dir => path.join(dir, windows ? agent + '.exe' : agent)))
     // A CLI installed from packaged Codex can be redirected into LocalCache.
     // Explorer processes cannot see it at the ordinary %LOCALAPPDATA% alias.
@@ -50,6 +112,7 @@ export function detect(details = {}) {
     installed[agent] = ''
     let issue
     for (const file of candidates) {
+      if (agent === 'claude' && !localPath(file)) continue
       let code
       try {
         if (statSync(file).isFile()) {
@@ -84,8 +147,8 @@ export function redact(value) {
 function friendlyError(label, details, code) {
   const checks = [
     [/DUODESK_ACTION_DENIED/, '客户端拒绝了本次工具操作，未完成核对。请检查项目范围和文件权限，或补充项目内准确路径再重试。'],
-    [/\b401\b|not logged in|login required|not authenticated|invalid_api_key|unauthenticated|unauthorized|please (?:log|sign) in|authentication (?:failed|required)/i, '登录已失效或认证失败。请在相应客户端检查账号或服务商设置。'],
-    [/\b429\b|quota|rate[_ -]?limit|resource_exhausted|insufficient (?:balance|credit)/i, '当前额度不足或请求过于频繁，请检查服务商用量或稍后重试。'],
+    [/\b401\b|not logged in|login required|not authenticated|invalid_api_key|unauthenticated|unauthorized|please (?:log|sign) in|authentication[ _-](?:failed|required|error)/i, '登录已失效或认证失败。请在相应客户端检查账号或服务商设置。'],
+    [/\b429\b|quota|rate[_ -]?limit|resource_exhausted|insufficient (?:balance|credit)|credit balance|usage limit/i, '当前额度不足或请求过于频繁，请检查服务商用量或稍后重试。'],
     [/\b403\b|permission_denied|forbidden/i, '服务拒绝访问。请检查账号权限或所选模型是否可用。'],
     [/unexpected eof|\beof\b|stream (?:disconnected|closed|terminated)|econnreset|connection reset|broken pipe/i, '回复流中断，未确认完整回答。请检查网络、代理和模型服务后重试。'],
     [/timed? ?out|context deadline exceeded|failed to connect|connection refused|network (?:error|unreachable)|dns error|connectex/i, '连接失败或超时，请检查网络、代理及服务商状态。'],
@@ -98,13 +161,47 @@ function friendlyError(label, details, code) {
   return new Error(label + ' ' + (hint ?? (code ? '运行失败（退出码 ' + code + '），请检查 CLI 的登录和服务状态。' : '没有返回完整的最终回答，已暂停。')))
 }
 
-function childEnvironment() {
+function childEnvironment(agent) {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (/^(?:CODEX_(?!HOME$|API_KEY$).*|(?:DUODESK|RESONANCE)_.*)$/i.test(key)) delete env[key]
+    if (agent === 'claude' &&
+        /^(?:CODEX_.*|GEMINI_.*|OPENAI_.*|NODE_OPTIONS|NODE_PATH|BUN_OPTIONS|BUN_RUNTIME_TRANSPILER_CACHE_PATH|CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$|USE_BEDROCK$|USE_VERTEX$|USE_FOUNDRY$).*|CLAUDE_PLUGIN_.*)$/i.test(key)) delete env[key]
+  }
+  if (agent === 'claude') {
+    env.DISABLE_AUTOUPDATER = '1'
+    env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = '1'
+    env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
   }
   env.NO_COLOR = '1'
   return env
+}
+
+// A fixed OS signature check runs before any Windows Claude executable.
+// No project text or path is interpolated into this script or its arguments.
+const verifyScript = String.raw`$ErrorActionPreference = "Stop"; $f = $env:RESONANCE_VERIFY_FILE; $s = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $f; if ($s.Status -ne "Valid" -or $s.SignerCertificate.GetNameInfo("SimpleName",$false) -ne "Anthropic, PBC") {exit 3}; $v = [Diagnostics.FileVersionInfo]::GetVersionInfo($f); if ($v.ProductName -ne "Claude Code" -or [version]$v.FileVersion -lt [version]"2.1.248") {exit 4}`
+export async function verifyClaudeProgram(file, signal) {
+  if (!windows) return
+  if (signal?.aborted) throw new DOMException('本轮任务已停止。', 'AbortError')
+  const root = process.env.SystemRoot || 'C:\\Windows'
+  if (!localPath(root) || !localPath(file) || path.basename(file).toLowerCase() !== 'claude.exe')
+    throw new Error('Claude Code 可执行文件路径无效。')
+  const ps = path.join(root,'System32','WindowsPowerShell','v1.0','powershell.exe')
+  const before = statSync(file,{bigint:true})
+  await new Promise((resolve,reject) => {
+    childProcess.execFile(ps,['-NoLogo','-NoProfile','-NonInteractive','-Command',verifyScript],{
+      cwd:path.dirname(ps),shell:false,windowsHide:true,timeout:20000,signal,maxBuffer:8192,
+      env:{ SystemRoot:root,windir:root,RESONANCE_VERIFY_FILE:file,PATH:path.join(root,'System32') },
+    },error => {
+      if (signal?.aborted) return reject(new DOMException('本轮任务已停止。','AbortError'))
+      if (!error) return resolve()
+      reject(new Error(error.code === 4 ? '请安装支持受限模式的新版 Claude Code。' :
+        '无法验证 Claude Code 的 Anthropic 数字签名，请检查官方安装和本地证书状态。'))
+    })
+  })
+  const after = statSync(file,{bigint:true})
+  if (!before.isFile() || ['dev','ino','size','mtimeNs','ctimeNs'].some(k => before[k] !== after[k]))
+    throw new Error('Claude Code 程序在校验期间发生变化，请重新检测。')
 }
 
 function publicMessage(text) {
@@ -186,6 +283,61 @@ function transcript(agent, emit, cwd, round) {
     }
   }
   const shown = new Set()
+  const reads = new Map()
+  function claude(event) {
+    // Never emit assistant deltas, tool inputs/outputs, system metadata, or
+    // thinking blocks. Only the terminal public result is a complete answer.
+    if (event.type === 'system' && event.subtype === 'init') activity('已接收任务')
+    if (event.type === 'system' && event.subtype === 'permission_denied') {
+      state.failed = true
+      diagnostic('DUODESK_ACTION_DENIED')
+    }
+    if (event.type === 'error' || (event.type === 'assistant' && event.error)) {
+      state.failed = true
+      diagnostic(event.error?.message || event.error || event.message)
+    }
+    const content=event.message?.content
+    if (Array.isArray(content) && !event.parent_tool_use_id) {
+      for (const item of content) {
+        if (event.type === 'assistant' && item?.type === 'tool_use') {
+          if (!['Read','Glob','Grep','EndConversation'].includes(item.name)) {
+            state.failed=true
+            diagnostic('DUODESK_ACTION_DENIED')
+            continue
+          }
+          if (item.name==='EndConversation')continue
+          const file=item.name==='Read'?localFile(item.input?.file_path):''
+          const label=item.name==='Read'?'阅读文件':'搜索项目'
+          if(typeof item.id==='string'&&item.id)reads.set(item.id,{label,file})
+          activity('正在'+label+file)
+        }
+        if (event.type === 'user' && item?.type === 'tool_result' && reads.has(item.tool_use_id)) {
+          const {label,file}=reads.get(item.tool_use_id)
+          reads.delete(item.tool_use_id)
+          if(item.is_error || event.tool_use_result?.is_error)activity(label+'未成功')
+          else emit({kind:'activity',text:label+'完成'+file,evidence:Boolean(file)})
+        }
+      }
+    }
+    if (event.type !== 'result')return
+    if(event.permission_denials?.length){
+      state.failed=true
+      diagnostic('DUODESK_ACTION_DENIED')
+      return
+    }
+    if(state.complete || event.subtype!=='success' || event.is_error ||
+       (event.stop_reason!=null && event.stop_reason!=='end_turn')) {
+      state.failed=true
+      diagnostic(event.result)
+      if(Array.isArray(event.errors))for(const error of event.errors)diagnostic(error)
+      return
+    }
+    state.answer=publicMessage(event.result)
+    const usage=event.usage
+    if(usage)reportUsage({input_tokens:usage.input_tokens,output_tokens:usage.output_tokens,
+      cached_input_tokens:usage.cache_read_input_tokens??null})
+    state.complete=true
+  }
   function agy(event) {
     if (event.init) activity('已接收任务')
     const step = event.step_update
@@ -242,6 +394,7 @@ function transcript(agent, emit, cwd, round) {
     }
     if (!event || typeof event !== 'object') return
     if (agent === 'codex') codex(event)
+    else if(agent === 'claude')claude(event)
     else agy(event)
   }
   return { state, line, diagnostic }
@@ -272,6 +425,23 @@ export function validateModel(model = '') {
 
 function command(agent, phase, prompt, model, images) {
   const selection = model ? ['--model', model] : []
+  if(agent==='claude'){
+    // Fail closed if a client does not support any of these options. Safe mode
+    // preserves CLI sign-in. Organization-enforced policy remains authoritative.
+    const settings={disableAllHooks:true,autoMemoryEnabled:false,permissions:{deny:[
+      'Read(./.env*)','Read(./**/.env*)','Read(./.git/**)','Read(./**/.git/**)',
+      'Read(./.ssh/**)','Read(./.aws/**)','Read(./**/credentials*)','Read(./**/secrets*)'
+    ]}}
+    return {
+      args:['--print','--verbose','--output-format','stream-json','--input-format','text',
+        '--no-session-persistence','--restricted','--safe-mode','--no-chrome',
+        '--disable-slash-commands','--strict-mcp-config','--permission-mode','dontAsk',
+        '--permission-prompts','none','--tools','Read,Glob,Grep',
+        '--disallowedTools','mcp__*,Bash,PowerShell,Write,Edit,NotebookEdit,Agent,Task,WebFetch,WebSearch,Skill',
+        '--settings',JSON.stringify(settings),...selection],
+      input:prompt
+    }
+  }
   if (agent === 'codex') {
     const policy = phase === 'execute' ? 'workspace-write' : 'read-only'
     const media=phase==='round'?images.flatMap(file=>['--image',file]):[]
@@ -309,21 +479,25 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
   timeoutMs = (phase === 'execute' ? 120 : 45) * 60_000 }) {
   const cancelled = () => new DOMException('本轮任务已停止。', 'AbortError')
   if (signal?.aborted) throw cancelled()
-  if (!['codex', 'agy'].includes(agent) ||
+  if (!agents.includes(agent) ||
       !['proposal', 'response', 'execute', 'review', 'round'].includes(phase) ||
-      (agent === 'agy' && phase === 'execute')) throw new Error('协作角色或阶段不正确。')
+      (agent !== 'codex' && phase === 'execute')) throw new Error('协作角色或阶段不正确。')
   const selection = validateModel(model)
   if (!path.isAbsolute(cwd) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('请选择有效的项目目录并填写任务。')
-  const label = agent === 'codex' ? 'Codex' : 'Antigravity'
-  const file = detect()[agent]
+  const label = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}[agent]
+  const details={}
+  const file = detect(details)[agent]
+  if(!file&&details[agent].custom)throw new Error(label+' 自定义路径不可用，请重新选择对应的可执行文件或恢复自动检测。')
   if (!file) throw new Error('未找到 ' + label + ' 命令行程序，请检查安装和 PATH。')
+  if(agent==='claude')await verifyClaudeProgram(file,signal)
+  if(signal?.aborted)throw cancelled()
   const { args, input } = command(agent, phase, prompt, selection, images)
 
   return new Promise((resolve, reject) => {
     let child
     try {
       child = childProcess.spawn(file, args, {
-        cwd, env: childEnvironment(), windowsHide: true, shell: false,
+        cwd, env: childEnvironment(agent), windowsHide: true, shell: false,
         detached: !windows, stdio: ['pipe', 'pipe', 'pipe'],
       })
     } catch {

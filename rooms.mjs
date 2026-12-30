@@ -1,5 +1,5 @@
 import {Knowledge,memoryPlan} from './knowledge.mjs'
-import {discussionOptions} from './modes.mjs'
+import {agentIds,checkedMembers,discussionOptions} from './modes.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
@@ -25,13 +25,31 @@ const entry=(t,who,kind,title,text,props={})=>{
   }else t.entries.push(e)
   return e
 }
-function models(o={}){return {agy:validateModel(o.agy),codex:validateModel(o.codex)}}
-const order=['agy','codex']
-function targetOf(m,text,defaultTarget='both'){
-  const mention=text.match(/^\s*[@＠](Codex|Antigravity|双方)(?=\s|[，,:：]|$)/i)?.[1]?.toLowerCase()
-  const target=({codex:'codex',antigravity:'agy','双方':'both'})[mention]||m.target||defaultTarget
-  requireThat(target==='both'||order.includes(target),'请选择发言人。')
+function models(changes={},current={}){
+  requireThat(changes&&typeof changes==='object'&&!Array.isArray(changes)&&Object.keys(changes).every(k=>agentIds.includes(k)),
+    '请按成员 ID 设置模型。')
+  return Object.fromEntries(agentIds.map(id=>[id,validateModel(Object.hasOwn(changes,id)?changes[id]:current[id])]))
+}
+const mentions=new Map([['codex','codex'],['antigravity','agy'],['agy','agy'],['claude','claude'],
+  ['claude code','claude'],['双方','both'],['全体','both'],['所有人','both']])
+function targetOf(t,m,text,defaultTarget='both'){
+  let target=m.target??defaultTarget
+  if(/^\s*[@＠]/u.test(text)){
+    const mention=text.match(/^\s*[@＠](Claude[ \t]+Code|[^\s，,:：。！？!?、；;]+)/iu)?.[1]
+    target=mentions.get(mention?.toLowerCase().replace(/[ \t]+/g,' '))
+  }
+  requireThat(target==='both'||agentIds.includes(target),'未识别发言对象。请用 @ 加成员名并在名称后留空格，或用 @全体。')
+  requireThat(target==='both'||t.members.includes(target),people[target]+' 不在本场讨论中，请先在讨论设置中添加。')
   return target
+}
+function orderedTurn(t){
+  const offset=(t.turn-1)%t.members.length
+  return [...t.members.slice(offset),...t.members.slice(0,offset)]
+}
+function restoreRoom(data){
+  const t=JSON.parse(data)
+  t.members=checkedMembers(t.members)
+  return t
 }
 function find(t,id){
   const e=t.entries.find(e=>e.id===id&&sayable(e))
@@ -48,7 +66,7 @@ export class Rooms{
     this.knowledge=new Knowledge(this.db)
     this.db.exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, updated INTEGER NOT NULL,data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, folder TEXT NOT NULL, created INTEGER NOT NULL, text TEXT NOT NULL);')
     for(const {data} of this.db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.state')='speaking'").all()){
-      const t=JSON.parse(data)
+      const t=restoreRoom(data)
       for(const c of t.calls) if(c.status==='active') c.status='interrupted'
       // The last completed answer can reach disk just before run() settles.
       if(t.job?.pending?.length===0){
@@ -61,7 +79,8 @@ export class Rooms{
     }
   }
   list(){
-    return this.db.prepare("SELECT id,updated,'room' mode,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.project') project,json_extract(data,'$.standalone') standalone FROM rooms ORDER BY updated DESC,rowid DESC").all()
+    return this.db.prepare("SELECT id,updated,'room' mode,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.project') project,json_extract(data,'$.standalone') standalone,json_extract(data,'$.members') members FROM rooms ORDER BY updated DESC,rowid DESC").all()
+      .map(row=>({...row,members:checkedMembers(row.members==null?undefined:JSON.parse(row.members))}))
   }
   search(q){
     return this.db.prepare("SELECT DISTINCT r.id FROM rooms r,json_each(r.data,'$.entries') e WHERE instr(lower(json_extract(e.value,'$.text')),?) OR instr(lower(json_extract(r.data,'$.project')),?) OR instr(lower(json_extract(r.data,'$.cwd')),?) OR instr(lower(json_extract(r.data,'$.title')),?)").all(q,q,q,q).map(r=>r.id)
@@ -70,7 +89,7 @@ export class Rooms{
     requireThat(typeof id==='string','讨论编号无效。')
     const row=this.db.prepare('SELECT data FROM rooms WHERE id=?').get(id)
     requireThat(row,'未找到该讨论。')
-    return JSON.parse(row.data)
+    return restoreRoom(row.data)
   }
   memories(t){
     return this.knowledge.list(t.cwd)
@@ -90,6 +109,8 @@ export class Rooms{
     const goal=clean(m.text), template=m.template||'科研学术讨论'
     requireThat(goal,'请写下想讨论的问题。')
     requireThat(typeof template==='string' && Object.hasOwn(templateHints,template),'请选择有效的讨论模板。')
+    const members=checkedMembers(m.members)
+    const selectedModels=models(m.models)
     const id=roomID()
     let folder=m.path
     if(m.standalone===true){
@@ -98,8 +119,8 @@ export class Rooms{
     }
     const cwd=this.directory(folder)
     return {id,mode:'room',cwd,goal,standalone:m.standalone===true,project:clean(m.project,100)||(m.standalone?'独立讨论':path.basename(cwd)),
-      template,title:clean(m.title,100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,turn:1,entries:[],calls:[],
-      state:'listening',models:models(m.models),memoryEnabled:m.memoryEnabled!==false,created:Date.now()}
+      template,title:clean(m.title,100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,turn:0,entries:[],calls:[],
+      state:'listening',members,models:selectedModels,memoryEnabled:m.memoryEnabled!==false,created:Date.now()}
   }
   async handle(m){
     const create=m.type==='room.create'
@@ -124,7 +145,17 @@ export class Rooms{
     }
     if(m.type==='room.settings'){
       if(typeof m.memoryEnabled==='boolean')t.memoryEnabled=m.memoryEnabled
-      t.models=models(m.models||t.models)
+      if(Object.hasOwn(m,'members')){
+        const members=checkedMembers(m.members)
+        if(members.join(',')!==t.members.join(',')){
+          requireThat(!t.job?.pending?.length,'本轮尚有未完成的发言。请先重试或明确放弃本轮，再调整成员。')
+          t.members=members
+          // A new order starts at the first selected member on the next group question.
+          t.turn=0
+        }
+      }
+      t.models=models(m.models,t.models)
+      if(Object.hasOwn(m,'roles')||Object.hasOwn(m,'discussionMode'))Object.assign(t,discussionOptions(m,t))
       t.title=clean(m.title??t.title,100)||t.title
       t.project=clean(m.project??t.project,100)||t.project
       return this.save(t)
@@ -140,7 +171,8 @@ export class Rooms{
     if(m.type==='room.link'){
       requireThat(t.standalone&&m.confirmed===true,'仅在明确确认后才能将独立讨论引入项目。')
       requireThat(this.directory(m.path)===m.path&&m.path!==t.cwd,'请重新选择目标项目。')
-      const linked=this.newRoom({path:m.path,text:t.goal,template:t.template,title:('接续 · '+t.title).slice(0,100)})
+      const linked=this.newRoom({path:m.path,text:t.goal,template:t.template,title:('接续 · '+t.title).slice(0,100),
+        members:t.members,models:t.models})
       linked.entries=t.entries.filter(e=>sayable(e)).map(({files,...e})=>e)
       linked.parent=t.id
       linked.round=t.round
@@ -153,7 +185,9 @@ export class Rooms{
       const point=find(t,m.entry)
       const entries=t.entries.slice(0,t.entries.indexOf(point)+1)
       for(const e of entries)if(e.superseded&&!entries.some(h=>h.replaces===e.id))delete e.superseded
-      const b={...t,id:roomID(),parent:t.id,created:Date.now(),rev:0,round:point.round,turn:point.turn||point.round,
+      const roster=point.members||entries.find(e=>e.id===point.source)?.members
+      const turn=roster&&roster.join(',')!==t.members.join(',')?0:(point.turn??point.round)
+      const b={...t,id:roomID(),parent:t.id,created:Date.now(),rev:0,round:point.round,turn,
         title:clean(m.title,100)||('分支 · '+t.title).slice(0,100),entries,state:'listening',calls:[],job:null}
       return this.save(b,true)
     }
@@ -177,7 +211,8 @@ export class Rooms{
     requireThat(t.state==='listening','请等待当前发言结束。')
     if(m.type==='room.redo'){
       const old=find(t,m.entry)
-      requireThat(order.includes(old.who)&&!old.superseded,'这条发言无法重新生成。')
+      requireThat(agentIds.includes(old.who)&&!old.superseded,'这条发言无法重新生成。')
+      requireThat(t.members.includes(old.who),'请先在讨论设置中重新添加 '+people[old.who]+'，再让该成员重答。')
       const src=t.entries.find(e=>e.id===old.source)
       requireThat(src,'原问题已不可用。')
       const original=old.requestType||'discuss'
@@ -190,16 +225,17 @@ export class Rooms{
     }else if(m.type==='room.summary'||m.type==='room.verify'){
       const verify=m.type==='room.verify',input=clean(m.text,2200)
       if(verify)requireThat(input,'请填写文献题名、DOI 或完整引用。')
-      const target=targetOf(m,'','codex')
+      const target=targetOf(t,m,'',t.members.includes('codex')?'codex':t.members[0])
       requireThat(target!=='both','请选择一位成员。')
-      const src=entry(t,'me','user',verify?'文献核实':'阶段总结',verify?'请核实文献及 DOI\n'+input:'请整理阶段共识、分歧、证据和待验证问题。',{target})
+      const src=entry(t,'me','user',verify?'文献核实':'阶段总结',verify?'请核实文献及 DOI\n'+input:'请整理阶段共识、分歧、证据和待验证问题。',{target,members:[...t.members]})
       t.job={type:verify?'verify':'summary',input,pending:[target],source:src.id,registry:verify&&m.registry===true}
     }else{
       requireThat(create||m.type==='room.next','无法执行该讨论操作。')
       const text=clean(m.text)||(m.continue===true?'请继续一轮，聚焦当前分歧和可验证的证据。':'')
       requireThat(text,'请填写发言，或选择「继续一轮」。')
-      const target=create?'both':targetOf(m,text)
-      if(!create){t.round++;if(target==='both')t.turn++}
+      const target=targetOf(t,m,text)
+      if(!create)t.round++
+      if(target==='both')t.turn++
       const q=m.quote?find(t,m.quote):null
       const quote=q?{id:q.id,who:q.who,text:q.text.slice(0,860)}:undefined
       const files=prepareMaterials(t.cwd,m.files||[])
@@ -209,8 +245,8 @@ export class Rooms{
         t.openingExcluded=plan.enabled?plan.skipped:0
       }
       Object.assign(t,discussionOptions(m,t))
-      const src=entry(t,'me','user',create?'核心议题':'主持人发言',text,{quote,files,target,discussionMode:t.discussionMode,roles:t.roles})
-      const pending=target==='both'?(t.turn%2?[...order]:order.toReversed()):[target]
+      const src=entry(t,'me','user',create?'核心议题':'主持人发言',text,{quote,files,target,members:[...t.members],discussionMode:t.discussionMode,roles:t.roles})
+      const pending=target==='both'?orderedTurn(t):[target]
       t.job={type:'discuss',source:src.id,independent:create,cutoff:create?t.entries.length:null,pending}
     }
     return this.run(t)
@@ -218,7 +254,9 @@ export class Rooms{
   async run(t){
     const host=this.host,job=t.job
     const source=find(t,job.source)
-    const status=host.clientStatus()
+    const pending=checkedMembers(job.pending)
+    requireThat(pending.every(who=>t.members.includes(who)),'本轮待发言成员已不在讨论中，请检查成员设置。')
+    const status=host.clientStatus(pending)
     host.send({type:'clients',...status})
     for(const a of job.pending)requireThat(status.clients[a],people[a]+' 未找到，点击侧栏成员可重新检测。')
     const controller=new AbortController(),signal=controller.signal
@@ -238,7 +276,7 @@ export class Rooms{
         signal.throwIfAborted()
         const audit={}
         const prompt=promptFor(t,who,this.memories(t),audit)
-        const call={id:uid(),who,round:source.round,at:Date.now(),status:'active',model:t.models[who],context:audit}
+        const call={id:uid(),who,round:source.round,at:Date.now(),status:'active',model:t.models[who]??'',context:audit}
         t.calls.push(call)
         this.save(t)
         try{
