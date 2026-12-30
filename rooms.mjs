@@ -1,13 +1,14 @@
 import {Knowledge,memoryPlan} from './knowledge.mjs'
 import {setTeam,teamSnapshot,effectiveAccess,discussionDirectory} from './access.mjs'
-import {agentIds,checkedMembers,discussionOptions} from './modes.mjs'
+import {agentIds,checkedMembers,discussionOptions,isAgentId,isProviderId} from './modes.mjs'
+import {validateProviderModel} from './providers.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
 import path from 'node:path'
 import {redact,validateModel} from './adapters.mjs'
 import {prepareMaterials,currentImages,minutesMarkdown,minutesDocx} from './materials.mjs'
-import {context,people,promptFor,sayable,tags,templateHints} from './discussion.mjs'
+import {context,people,speakerName,promptFor,sayable,tags,templateHints} from './discussion.mjs'
 
 const requireThat=(ok,msg)=>{if(!ok)throw new Error(msg)}
 const clean=(v='',max=4500)=>{
@@ -26,21 +27,49 @@ const entry=(t,who,kind,title,text,props={})=>{
   }else t.entries.push(e)
   return e
 }
-function models(changes={},current={}){
-  requireThat(changes&&typeof changes==='object'&&!Array.isArray(changes)&&Object.keys(changes).every(k=>agentIds.includes(k)),
+function models(changes={},current={},members=[]){
+  requireThat(changes&&typeof changes==='object'&&!Array.isArray(changes)&&Object.keys(changes).every(isAgentId),
     '请按成员 ID 设置模型。')
-  return Object.fromEntries(agentIds.map(id=>[id,validateModel(Object.hasOwn(changes,id)?changes[id]:current[id])]))
+  const keys=new Set([...agentIds,...members,...Object.keys(changes),...Object.keys(current).filter(isAgentId)])
+  return Object.fromEntries([...keys].map(id=>{
+    const check=isProviderId(id)?validateProviderModel:validateModel
+    return [id,check(Object.hasOwn(changes,id)?changes[id]:current[id])]
+  }))
+}
+function provider(registry,id){
+  const row=registry?.get(id)
+  requireThat(row&&row.id===id&&typeof row.name==='string'&&row.name.trim(),'API 成员已移除或尚未注册，请在讨论设置中重新选择。')
+  return row
+}
+function captureNames(registry,members,previous={}){
+  const names={...previous}
+  for(const id of members)names[id]=isProviderId(id)?provider(registry,id).name:people[id]
+  return names
+}
+function checkProfileFields(registry,m,previous={}){
+  // Off-roster settings are useful when switching teams. Never accept a new
+  // service ID from a client payload merely because it has the right shape.
+  for(const field of ['access','models','positions','roles']){
+    for(const id of Object.keys(m[field]||{})){
+      if(isProviderId(id)&&!Object.hasOwn(previous[field]||{},id))provider(registry,id)
+    }
+  }
 }
 const mentions=new Map([['codex','codex'],['antigravity','agy'],['agy','agy'],['claude','claude'],
   ['claude code','claude'],['双方','both'],['全体','both'],['所有人','both']])
 function targetOf(t,m,text,defaultTarget='both'){
   let target=m.target??defaultTarget
   if(/^\s*[@＠]/u.test(text)){
-    const mention=text.match(/^\s*[@＠](Claude[ \t]+Code|[^\s，,:：。！？!?、；;]+)/iu)?.[1]
-    target=mentions.get(mention?.toLowerCase().replace(/[ \t]+/g,' '))
+    const mention=text.match(/^\s*[@＠](Claude[ \t]+Code(?=\s|[，,:：。！？!?、；;]|$)|[^\s，,:：。！？!?、；;]+)/iu)?.[1]
+    const key=mention?.toLowerCase().replace(/[ \t]+/g,' ')
+    const candidates=t.members.filter(id=>isProviderId(id)&&t.memberNames?.[id]?.toLowerCase()===key)
+    if(mentions.has(key))candidates.push(mentions.get(key))
+    if(isProviderId(key))candidates.push(key)
+    requireThat(candidates.length<=1,'有同名成员，请从发言人列表中选择。')
+    target=candidates[0]
   }
-  requireThat(target==='both'||agentIds.includes(target),'未识别发言对象。请用 @ 加成员名并在名称后留空格，或用 @全体。')
-  requireThat(target==='both'||t.members.includes(target),people[target]+' 不在本场讨论中，请先在讨论设置中添加。')
+  requireThat(target==='both'||isAgentId(target),'未识别发言对象。请用 @ 加成员名并在名称后留空格，或用 @全体。')
+  requireThat(target==='both'||t.members.includes(target),speakerName(target,t.memberNames)+' 不在本场讨论中，请先在讨论设置中添加。')
   return target
 }
 function orderedTurn(t){
@@ -50,6 +79,8 @@ function orderedTurn(t){
 function restoreRoom(data){
   const t=JSON.parse(data)
   t.members=checkedMembers(t.members)
+  // Never resolve an archived identity by display name against today's registry.
+  t.memberNames={...t.memberNames,...Object.fromEntries(t.members.map(id=>[id,speakerName(id,t.memberNames)]))}
   setTeam(t,{})
   return t
 }
@@ -65,7 +96,7 @@ export class Rooms{
     this.directory=directory
     this.root=path.dirname(file)
     this.db=new DatabaseSync(file===':memory:'?file:file+'.rooms.sqlite')
-    this.knowledge=new Knowledge(this.db)
+    this.knowledge=new Knowledge(this.db,id=>!!this.host?.providers?.get(id))
     this.db.exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY, updated INTEGER NOT NULL,data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS memories(id TEXT PRIMARY KEY, folder TEXT NOT NULL, created INTEGER NOT NULL, text TEXT NOT NULL);')
     for(const {data} of this.db.prepare("SELECT data FROM rooms WHERE json_extract(data,'$.state')='speaking'").all()){
       const t=restoreRoom(data)
@@ -81,8 +112,8 @@ export class Rooms{
     }
   }
   list(){
-    return this.db.prepare("SELECT id,updated,'room' mode,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.project') project,json_extract(data,'$.standalone') standalone,json_extract(data,'$.members') members FROM rooms ORDER BY updated DESC,rowid DESC").all()
-      .map(row=>({...row,members:checkedMembers(row.members==null?undefined:JSON.parse(row.members))}))
+    return this.db.prepare("SELECT id,updated,'room' mode,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.project') project,json_extract(data,'$.standalone') standalone,json_extract(data,'$.members') members,json_extract(data,'$.memberNames') memberNames FROM rooms ORDER BY updated DESC,rowid DESC").all()
+      .map(row=>({...row,members:checkedMembers(row.members==null?undefined:JSON.parse(row.members)),memberNames:JSON.parse(row.memberNames||'{}')}))
   }
   search(q){
     return this.db.prepare("SELECT DISTINCT r.id FROM rooms r,json_each(r.data,'$.entries') e WHERE instr(lower(json_extract(e.value,'$.text')),?) OR instr(lower(json_extract(r.data,'$.project')),?) OR instr(lower(json_extract(r.data,'$.cwd')),?) OR instr(lower(json_extract(r.data,'$.title')),?)").all(q,q,q,q).map(r=>r.id)
@@ -105,17 +136,19 @@ export class Rooms{
     if(t.memoryEnabled===false)view.newRoomPlan=memoryPlan(view.memories).info
     // Fresh discussions can have different project defaults from the current room.
     // Report the existence of enabled private notes even if disabled here.
-    view.newMemberPlans=Object.fromEntries(agentIds.map(id=>[id,{memberCount:view.memories.filter(n=>n.audience===id&&n.enabled).length}]))
+    view.newMemberPlans=Object.fromEntries(Object.keys(view.memberPlans).map(id=>[id,{memberCount:view.memories.filter(n=>n.audience===id&&n.enabled).length}]))
     this.host.notify({...t,...view},select)
   }
   save(t,select=false){this.persist(t);this.notify(t,select)}
   ensure(cwd){requireThat(this.directory(cwd)===cwd,'原项目路径已更改，请重新选择项目。')}
-  newRoom(m){
+  newRoom(m,previous={}){
     const goal=clean(m.text), template=m.template||'科研学术讨论'
     requireThat(goal,'请写下想讨论的问题。')
     requireThat(typeof template==='string' && Object.hasOwn(templateHints,template),'请选择有效的讨论模板。')
     const members=checkedMembers(m.members)
-    const selectedModels=models(m.models)
+    checkProfileFields(this.host.providers,m,previous)
+    const memberNames=captureNames(this.host.providers,members)
+    const selectedModels=models(m.models,{},members)
     const team={}
     setTeam(team,m)
     const id=roomID()
@@ -127,7 +160,7 @@ export class Rooms{
     const cwd=this.directory(folder)
     return {id,mode:'room',...team,cwd,goal,standalone:m.standalone===true,project:clean(m.project,100)||(m.standalone?'独立讨论':path.basename(cwd)),
       template,title:clean(m.title,100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,turn:0,entries:[],calls:[],
-      state:'listening',members,models:selectedModels,memoryEnabled:m.memoryEnabled!==false,created:Date.now()}
+      state:'listening',members,memberNames,models:selectedModels,memoryEnabled:m.memoryEnabled!==false,created:Date.now()}
   }
   async handle(m){
     const create=m.type==='room.create'
@@ -151,10 +184,12 @@ export class Rooms{
       return this.save(t)
     }
     if(m.type==='room.settings'){
+      checkProfileFields(this.host.providers,m,t)
       setTeam(t,m)
       if(typeof m.memoryEnabled==='boolean')t.memoryEnabled=m.memoryEnabled
       if(Object.hasOwn(m,'members')){
         const members=checkedMembers(m.members)
+        t.memberNames=captureNames(this.host.providers,members,t.memberNames)
         if(members.join(',')!==t.members.join(',')){
           requireThat(!t.job?.pending?.length,'本轮尚有未完成的发言。请先重试或明确放弃本轮，再调整成员。')
           t.members=members
@@ -162,7 +197,7 @@ export class Rooms{
           t.turn=0
         }
       }
-      t.models=models(m.models,t.models)
+      t.models=models(m.models,t.models,t.members)
       if(Object.hasOwn(m,'roles')||Object.hasOwn(m,'discussionMode'))Object.assign(t,discussionOptions(m,t))
       t.title=clean(m.title??t.title,100)||t.title
       t.project=clean(m.project??t.project,100)||t.project
@@ -179,8 +214,11 @@ export class Rooms{
     if(m.type==='room.link'){
       requireThat(t.standalone&&m.confirmed===true,'仅在明确确认后才能将独立讨论引入项目。')
       requireThat(this.directory(m.path)===m.path&&m.path!==t.cwd,'请重新选择目标项目。')
+      // The user granted service access to an independent discussion, not to
+      // the destination project's files, memories, or copied conversation.
+      const access=Object.fromEntries(agentIds.map(id=>[id,t.access[id]]))
       const linked=this.newRoom({path:m.path,text:t.goal,template:t.template,title:('接续 · '+t.title).slice(0,100),
-        members:t.members,models:t.models,access:t.access,positions:t.positions,memoryEnabled:t.memoryEnabled})
+        members:t.members,models:t.models,access,positions:t.positions,memoryEnabled:t.memoryEnabled},t)
       Object.assign(linked,discussionOptions(t))
       linked.entries=t.entries.filter(e=>sayable(e)).map(({files,...e})=>e)
       linked.parent=t.id
@@ -220,8 +258,8 @@ export class Rooms{
     requireThat(t.state==='listening','请等待当前发言结束。')
     if(m.type==='room.redo'){
       const old=find(t,m.entry)
-      requireThat(agentIds.includes(old.who)&&!old.superseded,'这条发言无法重新生成。')
-      requireThat(t.members.includes(old.who),'请先在讨论设置中重新添加 '+people[old.who]+'，再让该成员重答。')
+      requireThat(isAgentId(old.who)&&!old.superseded,'这条发言无法重新生成。')
+      requireThat(t.members.includes(old.who),'请先在讨论设置中重新添加 '+speakerName(old.who,old.memberNames,t.memberNames)+'，再让该成员重答。')
       const src=t.entries.find(e=>e.id===old.source)
       requireThat(src,'原问题已不可用。')
       const original=old.requestType||'discuss'
@@ -244,10 +282,11 @@ export class Rooms{
       const text=clean(m.text)||(m.continue===true?'请继续一轮，聚焦当前分歧和可验证的证据。':'')
       requireThat(text,'请填写发言，或选择「继续一轮」。')
       const target=targetOf(t,m,text)
+      if(!create)checkProfileFields(this.host.providers,m,t)
       if(!create)t.round++
       if(target==='both')t.turn++
       const q=m.quote?find(t,m.quote):null
-      const quote=q?{id:q.id,who:q.who,text:q.text.slice(0,860)}:undefined
+      const quote=q?{id:q.id,who:q.who,text:q.text.slice(0,860),memberNames:{[q.who]:speakerName(q.who,q.memberNames,t.memberNames)}}:undefined
       const pending=target==='both'?orderedTurn(t):[target]
       requireThat(!m.files?.length||pending.some(id=>t.access[id].project),'本轮接收人均已关闭项目资料。请先移除附件或修改权限。')
       const files=prepareMaterials(t.cwd,m.files||[])
@@ -268,9 +307,10 @@ export class Rooms{
     const source=find(t,job.source)
     const pending=checkedMembers(job.pending)
     requireThat(pending.every(who=>t.members.includes(who)),'本轮待发言成员已不在讨论中，请检查成员设置。')
+    const profiles=new Map(pending.filter(isProviderId).map(id=>[id,provider(host.providers,id)]))
     const status=host.clientStatus(pending)
     host.send({type:'clients',...status})
-    for(const a of job.pending)requireThat(status.clients[a],people[a]+' 未找到，点击侧栏成员可重新检测。')
+    for(const a of pending)requireThat(status.clients[a],speakerName(a,t.memberNames)+' 未找到，点击侧栏成员可重新检测。')
     const controller=new AbortController(),signal=controller.signal
     host.active={id:t.id,controller}
     host.send({type:'busy',value:true})
@@ -293,13 +333,14 @@ export class Rooms{
         const memory=this.knowledge.forMember(t.cwd,who,t.memoryEnabled!==false,access,allowed,skipped)
         const audit={}
         const prompt=promptFor(t,who,memory,audit,access)
-        const call={id:uid(),who,round:source.round,at:Date.now(),status:'active',model:t.models[who]??'',context:audit}
+        const api=isProviderId(who)
+        const call={id:uid(),who,round:source.round,at:Date.now(),status:'active',model:t.models?.[who]||profiles.get(who)?.model||'',context:audit}
         t.calls.push(call)
         this.save(t)
         let working
         try{
-          working=discussionDirectory(t.cwd,access)
-          const raw=await host.api.runAgent({agent:who,phase:'round',cwd:working.cwd,access,model:call.model,prompt,signal,
+          if(!api)working=discussionDirectory(t.cwd,access)
+          const raw=await host.api.runAgent({agent:who,phase:'round',...(working?{cwd:working.cwd}:{}),access,model:call.model,prompt,signal,
             images:access.project&&who==='codex'?currentImages(t.cwd,source.files):[],
             onEvent:ev=>{
               if(signal.aborted||call.status!=='active')return
@@ -312,13 +353,14 @@ export class Rooms{
           requireThat(typeof raw==='string'&&raw.trim(),'客户端未返回完整的公开回答。')
           const title={summary:'阶段总结',verify:'文献核实',redo:'重新回答',discuss:job.independent?'独立观点':'讨论意见'}[job.type]
           entry(t,who,job.type==='summary'?'summary':'answer',title,redact(raw).trim(),{
-            source:job.source,requestType:job.type==='redo'?'discuss':job.type,input:job.input,position:audit.position,
+            source:job.source,memberNames:{[who]:speakerName(who,source.memberNames,t.memberNames)},
+            requestType:job.type==='redo'?'discuss':job.type,input:job.input,position:audit.position,
             round:source.round,turn:source.turn??t.turn,independent:job.independent,replaces:job.replace})
           call.status='complete'
           job.pending=job.pending.filter(a=>a!==who)
         }catch(err){
           call.status=signal.aborted?'stopped':'failed'
-          if(!signal.aborted)errors.push(people[who]+' · '+redact(err.message))
+          if(!signal.aborted)errors.push(speakerName(who,source.memberNames,t.memberNames)+' · '+redact(err.message))
         }finally{
           working?.close()
           call.end=Date.now()

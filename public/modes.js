@@ -11,11 +11,19 @@ const Modes=(()=>{
   }
   const cache=new Map(), notes=new Map(), pendingDraft='draft:standalone'
   let armed=null,flow=null,clock=null,automated=false
-  const legacy=['agy','codex'],known=[...legacy,'claude']
-  const unique=ids=>[...new Set(ids.filter(id=>known.includes(id)))]
+  const legacy=['agy','codex'],cli=[...legacy,'claude']
+  const apiId=id=>typeof id==='string'&&/^api_[a-f0-9]{32}$/.test(id)
+  const known=id=>cli.includes(id)||apiId(id)
+  const unique=ids=>[...new Set(ids.filter(known))]
+  const missing=id=>apiId(id)&&(typeof Providers==='undefined'||!Providers.get?.(id))
+  function displayName(t,id){
+    if(!apiId(id))return names[id]
+    const saved=t?.memberNames?.[id]
+    return missing(id)?(saved||'API 成员')+'（已移除）':saved||Providers.get(id).name||names[id]
+  }
   // Old rooms always keep their original pair, independent of the new-room defaults.
   function roster(t){
-    const ids=t?t.members:(typeof Members!=='undefined'?Members.selected():legacy)
+    const ids=t?t.members:(typeof Members!=='undefined'&&Members.selected?Members.selected():legacy)
     return Array.isArray(ids)?unique(ids):legacy
   }
   const signature=ids=>[...ids].sort().join(':')
@@ -28,7 +36,7 @@ const Modes=(()=>{
   }
   const key=k=>'resonance.modes.v1.'+k
   const safeText=s=>typeof s==='string'?s.trim().slice(0,200):''
-  function valid(v,ids=known){
+  function valid(v,ids=unique([...cli,...Object.keys(v?.roles||{}),...(Array.isArray(v?.members)?v.members:[])])){
     return {discussionMode:Object.hasOwn(styles,v?.discussionMode)?v.discussionMode:'hosted',
       roles:selectedRoles(v,ids)}
   }
@@ -98,18 +106,19 @@ const Modes=(()=>{
     const k=scope(cwd,t),v=options(cwd,t)
     const ids=roster(t)
     if(!ids.length)return toast('请先选择参与讨论的成员。')
+    if(ids.some(missing))return toast('本场包含已移除的 API 成员。请先在团队与权限中调整成员。')
     if(flow)stopAuto('已取消后续自动发言。')
     const picker=Object.entries(styles).map(([id,[name]])=>'<option value="'+id+'" '+(v.discussionMode===id?'selected':'')+'>'+name+'</option>').join('')
     const count=guard(k,t,ids)?armed.count:1
     const rounds=Array.from({length:5},(_,i)=>'<option value="'+(i+1)+'" '+(count===i+1?'selected':'')+'>'+(i?('共 '+(i+1)+' 轮'):'只发言一轮')+'</option>').join('')
     function role(id){
-      return '<label class="r-field mode-angle"><span>'+ava(id)+esc(names[id])+' 的分析视角</span><textarea class="r-input" id="role-'+id+'" rows="2" maxlength="200" placeholder="选填，留空沿用模式默认视角">'+esc(v.roles[id])+'</textarea></label>'
+      return '<label class="r-field mode-angle"><span>'+ava(id)+'<b>'+esc(displayName(t,id))+'</b> 的分析视角</span><textarea class="r-input" id="role-'+id+'" rows="2" maxlength="200" placeholder="选填，留空沿用模式默认视角">'+esc(v.roles[id])+'</textarea></label>'
     }
     const body='<div class="modes-settings"><div class="modes-grid">'+
       '<label class="r-field">讨论方式<select id="discussionMode">'+picker+'</select></label>'+
       '<label class="r-field">下次发言轮数<select id="modeRounds">'+rounds+'</select></label></div>'+
       '<p id="modeHelp"></p><p id="modeAutoHelp"></p>'+
-      ids.map(role).join('')+
+      '<div class="mode-roles'+(ids.length>3?' expanded':'')+'">'+ids.map(role).join('')+'</div>'+
       '<p>'+(t?'仅影响本场下次发言。':k.startsWith('folder:')?'同一项目的新讨论共用模式与角色。':'仅用于下一场独立讨论。')+
       '连续轮数只对下次全员发言有效。单独点名或更换成员后不接续。请勿输入密钥。</p></div>'
     modal('讨论模式与角色',body,()=>{
@@ -130,7 +139,7 @@ const Modes=(()=>{
       if(limit.disabled)limit.value='1'
       $('modeHelp').textContent=ids.length===1&&id==='free'?'每轮补充一个新角度，围绕同一个问题深入讨论。':styles[id][1]
       $('modeAutoHelp').hidden=limit.value==='1'
-      $('modeAutoHelp').textContent=ids.length+' 位成员，最多调用 '+(Number(limit.value)*ids.length)+' 次模型。每轮结束后留出 10 秒供你插话。切换讨论、暂停或出错后不再接续。'
+      $('modeAutoHelp').textContent=ids.length+' 位成员，最多调用 '+(Number(limit.value)*ids.length)+' 次模型。每轮结束后留出 10 秒供你插话。切换讨论、暂停或出错后不再接续。'+(ids.some(apiId)?'未开启历史发言的 API 成员会在接续前要求确认。':'')
     }
     $('modeRounds').onchange=update
     $('discussionMode').onchange=update
@@ -142,7 +151,7 @@ const Modes=(()=>{
     if(automated&&flow?.id===t?.id&&flow)return v
     const count=guard(k,t,ids)?armed.count:1
     cancel()
-    if(count>1&&v.discussionMode!=='hosted'&&(!target||target==='both')){
+    if(count>1&&v.discussionMode!=='hosted'&&(!target||target==='both')&&!ids.some(missing)){
       flow={key:k,id:t?.id||null,start:(t?.round||0)+1,expected:(t?.round||0)+1,total:count,stage:'waiting',roster:signature(ids)}
     }
     return v
@@ -198,7 +207,7 @@ const Modes=(()=>{
       if(flow!==current)return
       const input=$('roomText'),btn=document.querySelector('#dock [data-action="r-continue"]')
       if(document.hidden||$('modal')?.open||task?.id!==current.id||task.state!=='listening'||task.rev!==expectedRev||signature(roster(task))!==current.roster||
-         busy||offline||!input||input.value.length||document.activeElement===input||
+         roster(task).some(missing)||busy||offline||!input||input.value.length||document.activeElement===input||
          $('quoteBox')?.childElementCount||$('chatFiles')?.childElementCount||$('rTarget')?.value!=='both'||
          !btn||btn.disabled||btn.closest('[hidden]')||!$('modeStatus')||$('modeStatus').hidden){
         stopAuto('自动接续已取消。');return
@@ -218,7 +227,7 @@ const Modes=(()=>{
     refresh(t.cwd,t)
     if(t.state==='listening')applyNote(t)
     if(!flow)return
-    if(document.hidden||$('modal')?.open||!$('modeStatus')||flow.roster!==signature(roster(t))||
+    if(document.hidden||$('modal')?.open||!$('modeStatus')||flow.roster!==signature(roster(t))||roster(t).some(missing)||
       (flow.id?flow.id!==t.id:flow.key!==scope(t.standalone?'':t.cwd,null))||t.round!==flow.expected||
       !['listening','speaking'].includes(t.state))return cancel()
     if(t.state==='speaking'){
@@ -248,7 +257,7 @@ const Modes=(()=>{
 
   function compare(t){
     if(!t||!t.entries)return
-    const entries=t.entries.filter(e=>!e.superseded&&e.kind==='answer'&&known.includes(e.who))
+    const entries=t.entries.filter(e=>!e.superseded&&e.kind==='answer'&&known(e.who))
     const rounds=[...new Set(entries.map(e=>e.round))].sort((a,b)=>b-a)
     if(!rounds.length)return toast('等待成员发表观点后再进行对比。')
     const rows=rounds.map(n=>'<option value="'+Number(n)+'">第 '+Number(n)+' 轮</option>').join('')
@@ -257,7 +266,7 @@ const Modes=(()=>{
     function draw(){
       const round=Number($('compareRound').value)
       const publicReplies=entries.filter(e=>e.round===round)
-      const roundCalls=(t.calls||[]).filter(c=>c.round===round&&known.includes(c.who))
+      const roundCalls=(t.calls||[]).filter(c=>c.round===round&&known(c.who))
       // Branches retain their earlier speakers but need not retain the original call log.
       const ids=unique([...publicReplies,...roundCalls].map(item=>item.who))
       const count=unique(publicReplies.map(e=>e.who)).length
@@ -275,7 +284,7 @@ const Modes=(()=>{
         const answer=e=>'<div class="body">'+format(e.text)+'</div>'
         const earlier=answers.length>1?'<details class="mode-earlier"><summary>本轮较早的回答（'+(answers.length-1)+'）</summary>'+
           answers.slice(0,-1).map(answer).join('')+'</details>':''
-        return '<section data-speaker="'+who+'"><h3>'+ava(who)+esc(names[who])+'</h3>'+
+        return '<section data-speaker="'+who+'"><h3>'+ava(who)+'<span>'+esc(displayName(t,who))+'</span></h3>'+
           (calls.length?'<small>'+stats+'</small>':'')+
           (answers.length?answer(answers.at(-1))+earlier:'<p>本轮没有这位成员的完整回答。</p>')+'</section>'
       }).join('')

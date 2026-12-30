@@ -2,12 +2,14 @@ import {redact} from './adapters.mjs'
 
 export const agentIds=Object.freeze(['agy','codex','claude'])
 export const defaultMembers=Object.freeze(['agy','codex'])
+export const isProviderId=id=>typeof id==='string'&&/^api_[0-9a-f]{32}$/.test(id)
+export const isAgentId=id=>agentIds.includes(id)||isProviderId(id)
 
 // A missing roster is a v3 room. An explicit empty, duplicate or unknown selection is an error.
 export function checkedMembers(value=defaultMembers){
-  if(!Array.isArray(value)||!value.length||value.length>agentIds.length||
-     new Set(value).size!==value.length||!Array.from(value).every(id=>agentIds.includes(id)))
-    throw new Error('请至少选择一位成员，不能包含重复或未知成员。')
+  if(!Array.isArray(value)||!value.length||value.length>6||
+     new Set(value).size!==value.length||!Array.from(value).every(isAgentId))
+    throw new Error('请选 1 至 6 位成员，不能包含重复或未知成员。')
   return [...value]
 }
 
@@ -36,15 +38,15 @@ export function discussionOptions(m={},previous={}){
   const discussionMode=Object.hasOwn(m,'discussionMode')?m.discussionMode:(previous.discussionMode??'hosted')
   if(typeof discussionMode!=='string'||!Object.hasOwn(style,discussionMode))throw new Error('未知讨论模式。')
   const roles=Object.hasOwn(m,'roles')?m.roles:(previous.roles??{})
-  if(!roles||typeof roles!=='object'||Array.isArray(roles)||Object.keys(roles).some(k=>!agentIds.includes(k)))
+  if(!roles||typeof roles!=='object'||Array.isArray(roles)||!Object.keys(roles).every(isAgentId))
     throw new Error('请按成员 ID 分别设置角色。')
   const members=checkedMembers(m.members===undefined?previous.members:m.members)
-  const keys=agentIds.filter(id=>members.includes(id)||Object.hasOwn(roles,id))
+  const keys=[...new Set([...members,...Object.keys(roles)])]
   return {discussionMode,roles:Object.fromEntries(keys.map(id=>[id,readRole(roles[id])]))}
 }
 
 export function modePrompt(room,agent){
-  if(!agentIds.includes(agent))throw new Error('未知发言成员。')
+  if(!isAgentId(agent))throw new Error('未知发言成员。')
   const job=room.job||{}
   // Keep summaries and citation checks neutral. Never import later role changes into a historical redo.
   if(job.type==='summary'||job.type==='verify')return ''

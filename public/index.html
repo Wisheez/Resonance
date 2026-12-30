@@ -9,26 +9,28 @@
 <link rel="stylesheet" href="style.css?v=2.0-projects">
 <link rel="stylesheet" href="room.css?v=2.0-projects">
 <link rel="stylesheet" href="projects.css?v=1">
-<link rel="stylesheet" href="rich.css?v=1">
+<link rel="stylesheet" href="rich.css?v=4.2">
 <link rel="stylesheet" href="library.css?v=1">
-<link rel="stylesheet" href="modes.css?v=1">
+<link rel="stylesheet" href="modes.css?v=4.2">
 <link rel="stylesheet" href="research.css?v=3">
 <link rel="stylesheet" href="updates.css?v=1">
 <link rel="stylesheet" href="members.css?v=4">
-<link rel="stylesheet" href="teams.css?v=4.1">
+<link rel="stylesheet" href="teams.css?v=4.2">
 <link rel="stylesheet" href="memory.css?v=4.1">
+<link rel="stylesheet" href="providers.css?v=4.2">
 <script defer src="marked.umd.js?v=17"></script>
-<script defer src="rich.js?v=1"></script>
+<script defer src="rich.js?v=4.2"></script>
 <script defer src="library.js?v=1"></script>
-<script defer src="members.js?v=4"></script>
-<script defer src="modes.js?v=4.1"></script>
-<script defer src="teams.js?v=4.1"></script>
-<script defer src="research.js?v=4.1"></script>
+<script defer src="providers.js?v=4.2"></script>
+<script defer src="members.js?v=4.2"></script>
+<script defer src="modes.js?v=4.2"></script>
+<script defer src="teams.js?v=4.2"></script>
+<script defer src="research.js?v=4.2"></script>
 <script defer src="session.js?v=3"></script>
-<script defer src="room.js?v=4.1"></script>
+<script defer src="room.js?v=4.2"></script>
 <script defer src="projects.js?v=3.0"></script>
 <script defer src="updates.js?v=1"></script>
-<script defer src="app.js?v=4"></script>
+<script defer src="app.js?v=4.2"></script>
 </head>
 <body>
 <aside id="rail" aria-label="工作区">
@@ -39,6 +41,7 @@
   </div>
   <button class="new" data-action="r-new"><i data-icon="compose"></i>发起讨论</button>
   <button class="new taskNew" data-action="new"><i data-icon="task"></i>新建任务</button>
+  <button class="new providerNew" data-action="providers"><i data-icon="server"></i>API 与本地模型</button>
   <label class="search"><i data-icon="search"></i><input placeholder="搜索历史记录" aria-label="搜索历史记录" type="search" id="search" maxlength="120" aria-keyshortcuts="Control+k"><kbd>Ctrl K</kbd></label>
   <div class="cap history-head">
     <span>项目</span><span id="total"></span>

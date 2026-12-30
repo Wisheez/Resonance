@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {redact} from './adapters.mjs'
-import {agentIds} from './modes.mjs'
+import {agentIds,isAgentId,isProviderId} from './modes.mjs'
 
 export const categories=['研究目标','导师要求','数据资料','研究进度','已确认决策','研究发现','失败记录','待验证假设','学术争议','文献线索','阶段交接','其他']
 export const folderKey=p=>process.platform==='win32'?p.toLowerCase():p
@@ -41,9 +41,10 @@ function plan(notes,enabled,allow,excluded){
   return {text,info}
 }
 
-function permissions(rights){
+function permissions(rights,id){
   check(rights&&typeof rights==='object'&&!Array.isArray(rights)&&
     ['sharedMemory','memberMemory'].every(k=>rights[k]===undefined||typeof rights[k]==='boolean'),'成员记忆权限无效。')
+  if(isProviderId(id))return {shared:rights.sharedMemory===true,member:rights.memberMemory===true}
   return {shared:rights.sharedMemory!==false,member:rights.memberMemory!==false}
 }
 function decode(row){
@@ -52,10 +53,10 @@ function decode(row){
   return {category:'其他',reference:'',enabled:true,pinned:false,...(data?JSON.parse(data):{}),...record}
 }
 
-// Private bodies, source metadata and references live exclusively in member_memories.
-// A pre-4.1 installation can still read the original two shared tables without seeing them.
+// Separate tables keep pre-4.1 shared readers and 4.1 CLI-only readers compatible.
+// A service is keyed by its immutable registration ID, never its display name.
 export class Knowledge{
-  constructor(db){this.db=db}
+  constructor(db,registered=null){this.db=db;this.registered=registered}
   hasTable(name){
     return !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)
   }
@@ -68,13 +69,16 @@ export class Knowledge{
       .map(decode).sort(compareNotes)
   }
   #personal(cwd,member=null){
-    if(!this.hasTable('member_memories'))return []
-    const columns='SELECT id,text,created,audience,data FROM member_memories WHERE folder=?'
-    const order=' ORDER BY created DESC,rowid DESC'
-    const rows=member===null?
-      this.db.prepare(columns+order).all(folderKey(cwd)):
-      this.db.prepare(columns+' AND audience=?'+order).all(folderKey(cwd),member)
-    return rows.map(decode)
+    const tables=member===null?['member_memories','provider_memories']:[isProviderId(member)?'provider_memories':'member_memories']
+    return tables.flatMap(table=>{
+      if(!this.hasTable(table))return []
+      const columns='SELECT id,text,created,audience,data FROM '+table+' WHERE folder=?'
+      const order=' ORDER BY created DESC,rowid DESC'
+      const rows=member===null?
+        this.db.prepare(columns+order).all(folderKey(cwd)):
+        this.db.prepare(columns+' AND audience=?'+order).all(folderKey(cwd),member)
+      return rows.map(decode)
+    })
   }
   view(cwd,enabled=true){
     const memories=this.list(cwd)
@@ -84,8 +88,9 @@ export class Knowledge{
   inspect(cwd,enabled=true,access={}){
     const shared=this.list(cwd)
     const memories=shared.concat(this.#personal(cwd)).sort(compareNotes)
-    const memberPlans=Object.fromEntries(agentIds.map(id=>{
-      const rights=permissions(access[id]??{})
+    const ids=[...agentIds,...Object.keys(access).filter(isProviderId)]
+    const memberPlans=Object.fromEntries(ids.map(id=>{
+      const rights=permissions(access[id]??{},id)
       const visible=memories.filter(n=>isShared(n)?rights.shared:rights.member&&n.audience===id)
       return [id,plan(visible,enabled,null,0).info]
     }))
@@ -93,8 +98,8 @@ export class Knowledge{
   }
   // A live turn only queries the intended participant's permitted scopes.
   forMember(cwd,id,enabled=true,rights={},allowed=null,excluded=0){
-    check(agentIds.includes(id),'未知记忆接收成员。')
-    const access=permissions(rights)
+    check(isAgentId(id),'未知记忆接收成员。')
+    const access=permissions(rights,id)
     const notes=access.shared?this.list(cwd):[]
     if(access.member)notes.push(...this.#personal(cwd,id))
     return plan(notes.sort(compareNotes),enabled,allowed,excluded)
@@ -112,8 +117,11 @@ export class Knowledge{
       const old=notes.find(n=>n.id===replacing)
       if(replacing)check(old,'该条记忆已变更，请刷新后重试。')
       const audience=m.audience===undefined?(old?.audience??'shared'):m.audience
-      check(audience==='shared'||agentIds.includes(audience),'请选择有效的记忆接收范围。')
+      check(audience==='shared'||isAgentId(audience),'请选择有效的记忆接收范围。')
       check(!old||old.audience===audience,'不能通过编辑或移除改变记忆的接收范围。')
+      const external=isProviderId(audience)
+      if(external&&!old&&this.registered)check(this.registered(audience),'请先注册该 API 成员。')
+      const table=external?'provider_memories':'member_memories'
       let text,meta
       if(!m.remove){
         text=clean(m.text===undefined?old?.text:m.text,1200)
@@ -130,11 +138,14 @@ export class Knowledge{
           const e=room.entries.find(x=>x.id===m.sourceEntry&&!x.superseded&&!x.private&&!x.hidden&&x.shareable!==false&&['summary','answer','user'].includes(x.kind))
           check(e,'来源发言不可用，请重新选择。')
           source={id:room.id,title:redact(room.title.slice(0,100)),entry:e.id,who:e.who,round:e.round}
+          if(isProviderId(e.who))source.name=e.memberNames?.[e.who]||room.memberNames?.[e.who]||'API 成员'
         }
         meta={category,reference,pinned,enabled,source}
       }
       if(audience==='shared'){
         this.db.exec('CREATE TABLE IF NOT EXISTS note_meta(id TEXT PRIMARY KEY, data TEXT NOT NULL)')
+      }else if(external){
+        this.db.exec("CREATE TABLE IF NOT EXISTS provider_memories(id TEXT PRIMARY KEY, folder TEXT NOT NULL, audience TEXT NOT NULL CHECK(length(audience)=36 AND substr(audience,1,4)='api_' AND substr(audience,5) NOT GLOB '*[^0-9a-f]*'), created INTEGER NOT NULL, text TEXT NOT NULL, data TEXT NOT NULL); CREATE INDEX IF NOT EXISTS provider_scope ON provider_memories(folder,audience,created DESC);")
       }else if(!this.hasTable('member_memories')){
         this.db.exec("CREATE TABLE member_memories(id TEXT PRIMARY KEY, folder TEXT NOT NULL, audience TEXT NOT NULL CHECK(audience IN ('agy','codex','claude')), created INTEGER NOT NULL, text TEXT NOT NULL, data TEXT NOT NULL); CREATE INDEX member_scope ON member_memories(folder,audience,created DESC);")
       }
@@ -143,7 +154,7 @@ export class Knowledge{
           this.db.prepare('DELETE FROM memories WHERE folder=? AND id=?').run(folder,old.id)
           this.db.prepare('DELETE FROM note_meta WHERE id=?').run(old.id)
         }else{
-          this.db.prepare('DELETE FROM member_memories WHERE folder=? AND audience=? AND id=?').run(folder,audience,old.id)
+          this.db.prepare('DELETE FROM '+table+' WHERE folder=? AND audience=? AND id=?').run(folder,audience,old.id)
         }
       }
       if(!m.remove){
@@ -153,7 +164,7 @@ export class Knowledge{
           this.db.prepare('INSERT INTO memories(id,folder,created,text) VALUES(?,?,?,?)').run(id,folder,Date.now(),text)
           this.db.prepare('INSERT INTO note_meta VALUES(?,?)').run(id,JSON.stringify(meta))
         }else{
-          this.db.prepare('INSERT INTO member_memories(id,folder,audience,created,text,data) VALUES(?,?,?,?,?,?)')
+          this.db.prepare('INSERT INTO '+table+'(id,folder,audience,created,text,data) VALUES(?,?,?,?,?,?)')
             .run(id,folder,audience,Date.now(),text,JSON.stringify(meta))
         }
       }

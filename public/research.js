@@ -4,14 +4,17 @@ const Research=(()=>{
  let box=null,seq=0,tab='overview',filter='',filterCategory='',repo=null,scopeFilter='',member=''
  const shared=n=>n.audience===undefined||n.audience==='shared'
  const audienceLabel=id=>id==='shared'?'项目共享':names[id]+' 专属'
- const audienceOptions=(value='',all=false)=>(all?'<option value="">全部范围</option>':'')+['shared',...Members.ids].map(id=>'<option value="'+id+'" '+(id===value?'selected':'')+'>'+esc(audienceLabel(id))+'</option>').join('')
+ const audienceOptions=(value='',all=false)=>(all?'<option value="">全部范围</option>':'')+[...new Set(['shared',...Members.ids,...(all?box?.memories?.map(n=>n.audience)||[]:[value]).filter(Providers.is)])].map(id=>'<option value="'+id+'" '+(id===value?'selected':'')+'>'+esc(audienceLabel(id))+'</option>').join('')
  const projectAccess=cwd=>Object.fromEntries(Members.ids.map(id=>[id,Teams.rights(cwd,id)]))
  const recipients=()=>room()?Members.selected(room()):same(Room.currentFolder(),box.cwd)?Members.selected():Members.ids
  const labelOf=id=>names[id]||'未选择'
- function planFor(w){return box.memberPlans?.[w]||info()}
- function permissionsText(a){
+ function planFor(w){
+   if(Providers.is(w)&&(!Providers.get(w)||!box.memberPlans?.[w]))return {...info(),ids:[],chars:0,skipped:0,total:0,available:0,sharedCount:0,memberCount:0}
+   return box.memberPlans?.[w]||info()
+ }
+ function permissionsText(a,who){
    if(!a)return ''
-   const grants=[['project','项目资料'],['web','网页工具'],['history','历史发言'],['sharedMemory','共享记忆'],['memberMemory','专属记忆']]
+   const grants=[['project',Providers.is(who)?'附件摘录':'项目资料'],['web','网页工具'],['history','历史发言'],['sharedMemory','共享记忆'],['memberMemory','专属记忆']]
    return '<div class="kb-rights">'+grants.map(([k,l])=>'<span class="'+(a[k]?'yes':'no')+'">'+l+' · '+(a[k]?'开':'关')+'</span>').join('')+'</div>'
  }
  function nextCounts(){
@@ -29,7 +32,7 @@ const Research=(()=>{
  function source(n){
    const origin=n.source
    return (n.reference?'<p class="kb-ref">'+esc(n.reference)+'</p>':'')+
-     (origin?row('source','第 '+origin.round+' 轮 · '+names[origin.who]+' · '+origin.title,'quote',n.id,'kb-source'):'')
+     (origin?row('source','第 '+origin.round+' 轮 · '+(origin.name||names[origin.who])+' · '+origin.title,'quote',n.id,'kb-source'):'')
  }
  function info(){return box?.inheritance||{ids:[],available:0,total:0,chars:0,skipped:0,limit:3900,enabled:true}}
  function planText(p){
@@ -129,12 +132,12 @@ const Research=(()=>{
    const p=planFor(member),rights=box.access?.[member]||Teams.rights(box.cwd,member,t)
    const record=t?.calls?.filter(c=>c.context).toReversed()||[]
    const at=record.findIndex(c=>c.who===member)
-   const top='<label class="kb-viewer">下轮预览<select id="kbMember" aria-label="预览成员">'+team.map(id=>'<option value="'+id+'" '+(member===id?'selected':'')+'>'+esc(labelOf(id))+'</option>').join('')+'</select></label>'+permissionsText(rights)
+   const top='<label class="kb-viewer">下轮预览<select id="kbMember" aria-label="预览成员">'+team.map(id=>'<option value="'+id+'" '+(member===id?'selected':'')+'>'+esc(labelOf(id))+'</option>').join('')+'</select></label>'+permissionsText(rights,member)
    const selected=p.ids.map(id=>box.memories.find(n=>n.id===id)).filter(Boolean)
-   const $calls=(at===-1?'<option value="-1">该成员还没有调用记录</option>':'')+record.map((c,i)=>'<option value="'+i+'" '+(i===at?'selected':'')+'>第 '+c.round+' 轮 · '+names[c.who]+' · '+time(c.at)+'</option>').join('')
+   const $calls=(at===-1?'<option value="-1">该成员还没有调用记录</option>':'')+record.map((c,i)=>'<option value="'+i+'" '+(i===at?'selected':'')+'>第 '+c.round+' 轮 · '+esc(names[c.who])+' · '+time(c.at)+'</option>').join('')
    return top+'<div class="kb-budget"><b>'+esc(planText(p))+'</b><span>'+p.chars+' / '+p.limit+' 字符</span><progress max="'+p.limit+'" value="'+p.chars+'"></progress></div>'+
      (t?'<label class="r-check kb-check"><input id="kbInherit" type="checkbox" '+(p.enabled?'checked':'')+(busy?' disabled':'')+'>后续发言继承已启用的项目记忆</label>':'')+
-     '<p class="kb-explain">共享 '+(p.sharedCount??p.ids.length)+' 条，成员专属 '+(p.memberCount||0)+' 条。按置顶和保存时间整条选取。核心议题、本次消息和你主动引用的内容仍会发送。</p>'+
+     '<p class="kb-explain">共享 '+(p.sharedCount??p.ids.length)+' 条，成员专属 '+(p.memberCount||0)+' 条。按置顶和保存时间整条选取。本次消息和主动引用会发送。API 成员关闭历史后，后续轮次不再附带最初议题。</p>'+
      section('项目记忆预览',selected.map(n=>note(n,false)).join('')||empty('没有将带入的记忆。'),row('notes','管理'))+
      (record.length?section('实际调用记录','<select id="kbCalls" aria-label="选择一次调用">'+$calls+'</select><div id="kbAudit"></div>'):empty(t?'旧版发言没有保存上下文清单。下一次调用后可查看。':'发言后可以按成员查看实际发送的记忆清单。'))
  }
@@ -149,10 +152,10 @@ const Research=(()=>{
      const e=t.entries.find(x=>x.id===r.id)
      return e?row('jump','第 '+e.round+' 轮 · '+names[e.who]+(r.partial?' · 节选':'')+' · '+e.text.slice(0,26),'chat',e.id,'kb-recent'):''
    })
-   $('kbAudit').innerHTML=(c.position||c.role?'<p class="kb-explain"><b>'+esc(c.position||names[call.who])+'</b> '+esc(c.role)+'</p>':'')+permissionsText(c.access)+'<p class="kb-explain">'+esc(c.independent?'首轮互盲 · ':'')+c.memory.ids.length+' 条记忆 · '+c.history.length+' 条历史发言 · '+c.attachmentCount+' 份附件'+
-     (c.omitted?' · 另有 '+c.omitted+' 条较早内容未带入':'')+'。清单记录构造请求的内容，不代表模型已核实资料。</p>'+
+   $('kbAudit').innerHTML=(c.position||c.role?'<p class="kb-explain"><b>'+esc(c.position||names[call.who])+'</b> '+esc(c.role)+'</p>':'')+permissionsText(c.access,call.who)+'<p class="kb-explain">'+esc(c.independent?'首轮互盲 · ':'')+c.memory.ids.length+' 条记忆 · '+c.history.length+' 条历史发言 · '+c.attachmentCount+' 份附件'+
+     (c.omittedAttachments?' · 跳过 '+c.omittedAttachments+' 份无文字摘录的附件':'')+(c.omitted?' · 另有 '+c.omitted+' 条较早内容未带入':'')+'。清单记录构造请求的内容，不代表模型已核实资料。</p>'+
      (original?row('jump','本次问题 · '+original.text.slice(0,42),'chat',original.id,'kb-recent'):'')+
-     (original?.files||[]).slice(0,c.attachmentCount).map(f=>'<p class="kb-ref">'+esc(f.name)+' · '+(f.excerpt?'附有摘录':'文件引用')+'</p>').join('')+
+     (original?.files||[]).filter(f=>!Providers.is(call.who)||f.excerpt).slice(0,c.attachmentCount).map(f=>'<p class="kb-ref">'+esc(f.name)+' · '+(f.excerpt?'附有摘录':'文件引用')+'</p>').join('')+
      parts.map(n=>n?note(n,false):empty('此条记忆已更新或移除。')).join('')+entries.join('')
  }
  function render(){

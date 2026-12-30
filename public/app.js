@@ -1,6 +1,7 @@
 'use strict'
 const $=id=>document.getElementById(id)
 const shapes={
+ server:'M3 4h18v6H3zM3 14h18v6H3zM6.5 7h.5M6.5 17h.5',
  trash:'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
  copy:'M9 9h12v12H9zM15 5V3H3v12h2',panelRight:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M15 4v16',
  folderPlus:'M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z M12 10.5v6m-3-3h6',
@@ -103,7 +104,7 @@ const date=at=>new Date(at).toLocaleString('zh-CN',{hour12:false})
 const labels={proposal:'正在提案',response:'正在回应',planned:'等待你批准',execute:'正在执行',review:'正在验收',reviewed:'等待你决定',failed:'需要处理',stopped:'已停止',closed:'已结束'}
 Object.assign(labels,{listening:'等你发言',speaking:'发言中',halted:'已中断',archived:'已归档'})
 const retryNames={proposal:'重试提案',response:'重试回应',execute:'重新批准执行',review:'仅重试验收'}
-const names={agy:'Antigravity',codex:'Codex',claude:'Claude Code',me:'你',system:'Resonance'}
+const names=new Proxy({agy:'Antigravity',codex:'Codex',claude:'Claude Code',me:'你',system:'Resonance'},{get:(base,id)=>Providers.is(id)?Providers.label(id,task):base[id]})
 const agentOf={proposal:'agy',response:'codex',execute:'codex',review:'agy'}
 const actor=t=>agentOf[t.state]==='agy'&&t.advisor==='claude'?'claude':agentOf[t.state]
 let tasks=[], task=null, busy=null, clients={},project=null,matches=null,initialized=false, pendingFolder=null, requested=0, pendingProject=false, timer, showStart=false, offline=false
@@ -111,7 +112,7 @@ let currentID=null,activeTask=null, forceBottom=false,dialogAction=null
 const drafts=new Map()
 const api=window.chrome?.webview
 const send=(type,m={})=>api?.postMessage({type,...m})
-const ava=who=>who==='me'?'<span class="ava self">你</span>':'<span class="ava"><img src="'+(Members.ids.includes(who)?who:'codex')+'.svg" alt=""></span>'
+const ava=who=>Providers.is(who)?Providers.avatar(who):who==='me'?'<span class="ava self">你</span>':'<span class="ava"><img src="'+(Members.ids.includes(who)?who:'codex')+'.svg" alt=""></span>'
 const button=(act,txt,cls='',sym='')=>'<button data-action="'+act+'" class="'+cls+'">'+(sym?icon(sym):'')+txt+'</button>'
 const badge=state=>'<span class="badge '+(['failed','halted'].includes(state)?'warn':['closed','stopped','archived'].includes(state)?'pale':agentOf[state]||state==='speaking'?'live':'')+'">'+labels[state]+'</span>'
 function toast(s){
@@ -126,17 +127,18 @@ function modal(title,content,action,ok='知道了'){
   if(!$('modal').open)$('modal').showModal()
 }
 function help(){
-  modal('使用指南','<h3>团队与权限</h3><p>在新讨论或等待发言时设置每位成员的角色与读取权限。团队预设可以跨项目复用，但不包含资料、记忆或自动发言轮数。保存记忆时选择「项目共享」或指定成员，并在研究面板查看每位成员本轮收到的内容。专属记忆只交给指定客户端，但公开发言仍可能披露相关信息。</p><h3>选择 AI 成员</h3><p>点「添加成员」或左栏的 ＋，选择一至三位 AI，展开箭头可查看程序路径。项目会记住新讨论的组合。已有讨论保留自己的成员，轮次结束后可更换。加入成员后，下次发言可能会向其提供本场历史与启用的记忆。</p><h3>项目记忆与上下文</h3><p>点讨论顶部的研究面板图标，查看目标、进度、记忆和上下文。点「阶段交接」核对摘录后保存。已启用的记忆可在同目录新讨论中继承。只读讨论不会自动向 GitHub 写入。需要连续讨论时，在「主持人模式」里选择其他模式和轮数。</p><h3>按项目整理</h3><p>点侧栏「项目」旁的文件夹加号，选择本地文件夹。点项目名展开或收起，点右侧的 ＋ 发起讨论，点 ⋯ 新建任务、置顶或改显示名称。按 Ctrl + K 可搜索项目和记录。</p><p>同一文件夹下的任务和讨论会自动归在一起。可用独立讨论旁的 ⋯ 调整侧栏分组，这不会改变原讨论的目录、可用资料或记忆。要使用项目文件，请从项目旁的 ＋ 新建讨论。</p><h3>多人讨论</h3><p>首轮各自作答，之后轮流先说，默认逐轮暂停。输入 @Codex、@Claude 或 @Antigravity 加空格可指定发言人，点击「继续一轮」让当前所选成员接着讨论。引用、收藏和分支在消息下方。</p><p>只有你确认的项目记忆会用于同一目录的新讨论。讨论只读。需要实施时，通过「更多」转入任务，核对草稿，另行批准执行。</p><h3>01　连接同一个项目</h3><p>选择本机项目文件夹。如果使用 GitHub，请选已克隆的仓库。相关成员共用当前文件和分支，协作台不会自动提交或推送。</p><h3>02　每轮由你决定</h3><p>任务由你选择 Antigravity 或 Claude Code 先提案，Codex 回应。你可以继续讨论，也可以批准执行。Codex 完成后自动唤起提案者只读验收。验收后要等你选择是否修改或结束。</p><h3>03　查看进度和历史</h3><p>点击消息里的活动记录查看时间与公开进度。运行期间关闭窗口会最小化。执行转入验收或需要决策时会唤起窗口。停止不会撤销已写入的文件。可以用「导出」单独保存记录。</p><h3>04　连接与隐私</h3><p>使用所选成员自己的 CLI 登录与模型服务，可能消耗额度。这里展示 Resonance 发起的独立会话，不读取其他窗口的聊天或内部思维链。长任务只转发原目标和最近的部分上下文。</p><p>历史保存在本机 %LOCALAPPDATA%\\DuoDesk。任务可能出现在本机进程参数或客户端记录里，请勿输入密码、密钥或不允许发给模型的材料。</p>',null)
+  modal('使用指南','<h3>API 与本地模型</h3><p>从左栏添加连接。选择协议，填入成员名称、基础地址和模型 ID，远程服务需填写密钥。获取模型会向指定服务查询列表，保存时不发起网络请求。点击「加入讨论」核对成员并保存。接口默认只接收本次问题、主动引用和角色要求，启用历史、记忆或资料后，相关文字也会发送给该服务。回复会保存在本机并可能在后续讨论中共享。请核实服务商的隐私政策与费用。</p><h3>团队与权限</h3><p>在新讨论或等待发言时设置每位成员的角色与读取权限。团队预设可以跨项目复用，但不包含资料、记忆或自动发言轮数。保存记忆时选择「项目共享」或指定成员，并在研究面板查看每位成员本轮收到的内容。专属记忆只交给指定客户端，但公开发言仍可能披露相关信息。</p><h3>选择 AI 成员</h3><p>点「添加成员」或左栏的 ＋，选择一至六位 AI，展开箭头可查看程序路径。项目会记住新讨论的组合。已有讨论保留自己的成员，轮次结束后可更换。加入成员后，下次发言可能会向其提供本场历史与启用的记忆。</p><h3>项目记忆与上下文</h3><p>点讨论顶部的研究面板图标，查看目标、进度、记忆和上下文。点「阶段交接」核对摘录后保存。已启用的记忆可在同目录新讨论中继承。只读讨论不会自动向 GitHub 写入。需要连续讨论时，在「主持人模式」里选择其他模式和轮数。</p><h3>按项目整理</h3><p>点侧栏「项目」旁的文件夹加号，选择本地文件夹。点项目名展开或收起，点右侧的 ＋ 发起讨论，点 ⋯ 新建任务、置顶或改显示名称。按 Ctrl + K 可搜索项目和记录。</p><p>同一文件夹下的任务和讨论会自动归在一起。可用独立讨论旁的 ⋯ 调整侧栏分组，这不会改变原讨论的目录、可用资料或记忆。要使用项目文件，请从项目旁的 ＋ 新建讨论。</p><h3>多人讨论</h3><p>首轮各自作答，之后轮流先说，默认逐轮暂停。输入 @Codex、@Claude、@Antigravity 或 @自定义成员名 加空格可指定发言人，点击「继续一轮」让当前所选成员接着讨论。引用、收藏和分支在消息下方。</p><p>只有你确认的项目记忆会用于同一目录的新讨论。讨论只读。需要实施时，通过「更多」转入任务，核对草稿，另行批准执行。</p><h3>01　连接同一个项目</h3><p>选择本机项目文件夹。如果使用 GitHub，请选已克隆的仓库。相关成员共用当前文件和分支，协作台不会自动提交或推送。</p><h3>02　每轮由你决定</h3><p>任务由你选择 Antigravity 或 Claude Code 先提案，Codex 回应。你可以继续讨论，也可以批准执行。Codex 完成后自动唤起提案者只读验收。验收后要等你选择是否修改或结束。</p><h3>03　查看进度和历史</h3><p>点击消息里的活动记录查看时间与公开进度。运行期间关闭窗口会最小化。执行转入验收或需要决策时会唤起窗口。停止不会撤销已写入的文件。可以用「导出」单独保存记录。</p><h3>04　连接与隐私</h3><p>使用所选成员自己的 CLI 登录与模型服务，可能消耗额度。这里展示 Resonance 发起的独立会话，不读取其他窗口的聊天或内部思维链。长任务只转发原目标和最近的部分上下文。</p><p>历史保存在本机 %LOCALAPPDATA%\\DuoDesk。任务可能出现在本机进程参数或客户端记录里，请勿输入密码、密钥或不允许发给模型的材料。</p>',null)
 }
 function history(){Projects.render()}
 let detected={}, checkTimer
 function updateClients(m){
+  Providers.sync(m)
   clients=m.clients
   detected=m.details||{}
   monitors()
   clearTimeout(checkTimer)
   Members.updateEditor()
-  if(Members.visible().some(k=>!clients[k])){
+  if(Members.visible().some(k=>!Providers.is(k)&&!clients[k])){
     checkTimer=setTimeout(()=>{ if(!document.hidden&&!offline)send('checkClients') },6000)
   }
   if(!m.manual)return
@@ -151,8 +153,8 @@ function monitors(){
   $('monitors').innerHTML='<div class="cap">'+(Room.visible()?'讨论成员':'任务成员')+Members.menuButton()+'</div>'+Members.visible().map(w=>{
     const working=activeTask&&(actor(activeTask)===w||activeTask.calls?.some(c=>c.who===w&&c.status==='active'))
     const code=detected[w]?.code
-    const status=working?labels[activeTask.state]:!initialized?'检查中':clients[w]?'待命':code&&code!=='ENOENT'?'访问失败':'未找到'
-    return '<button class="person" title="'+(working?'查看当前任务':'点击重新检测并查看程序路径')+'" data-action="'+(working?'live':'check-'+w)+'">'+ava(w)+'<span><b>'+names[w]+'</b><small>'+(Room.visible()?'讨论成员':w!=='codex'?'方案与验收':'讨论与执行')+'</small></span><em class="'+(working?'blue':clients[w]?'online':'warn')+'">'+status+'</em></button>'
+    const status=working?labels[activeTask.state]:!initialized?'检查中':Providers.is(w)?clients[w]?'已配置':'已移除':clients[w]?'待命':code&&code!=='ENOENT'?'访问失败':'未找到'
+    return '<button class="person" title="'+(working?'查看当前任务':Providers.is(w)?esc(Providers.description(w)):'点击重新检测并查看程序路径')+'" data-action="'+(working?'live':'check-'+w)+'">'+ava(w)+'<span><b>'+esc(names[w])+'</b><small>'+(Room.visible()?'讨论成员':w!=='codex'?'方案与验收':'讨论与执行')+'</small></span><em class="'+(working?'blue':clients[w]?'online':'warn')+'">'+status+'</em></button>'
   }).join('')
 }
 function repoLabel(r){
@@ -301,6 +303,8 @@ function act(a,b){
   }
   else if(a==='new'){home();$('search').value='';matches=null;history()}
   else if(a==='help')help()
+  else if(a==='providers')Providers.open()
+  else if(a.startsWith('check-')&&Providers.is(a.slice(6)))Providers.open(a.slice(6))
   else if(a.startsWith('check-')&&Members.ids.includes(a.slice(6)))send('checkClients',{manual:a.slice(6)})
   else if(a==='collapse'){
     const compact=document.body.classList.toggle('compact')
@@ -342,11 +346,12 @@ function receive({data:m}){
     if(m.message){if($('modal').open&&$('memberNotice'))$('memberNotice').textContent=m.message;else toast(m.message)}
     return
   }
-  if(Updates.receive(m))return
+  if(Updates.receive(m)||Providers.receive(m))return
   if(Library.receive(m)||Research.receive(m)||Projects.receive(m))return
   if(Room.receive(m))return
   if(m.type==='folder'&&!initialized){pendingFolder=m;return}
   if(m.type==='init'){
+    Providers.sync(m)
     tasks=m.tasks
     clients=m.clients||{}
     initialized=true

@@ -22,6 +22,27 @@
 .teams-presets-actions [data-team=save]:hover {background:var(--active)}
 .teams-columns {display:grid;grid-template-columns:190px minmax(0,1fr);gap:21px;padding-top:16px}
 #teamsRoster {border-right:1px solid var(--line);padding-right:14px}
+#teamsRoster:has(.teams-member:nth-of-type(5),#teamsFilter,.teams-full) {
+  display:flex;flex-direction:column;max-height:clamp(366px,56vh,430px);
+}
+#teamsRoster .teams-candidates {
+  min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-color:var(--edge-focus) transparent;scrollbar-width:thin;
+}
+#teamsRoster :is(.teams-member,.teams-label,#teamsFilter) {flex:none}
+#teamsRoster:has(.teams-member:nth-of-type(5)) .teams-member {margin-bottom:4px}
+#teamsRoster:has(.teams-member:nth-of-type(5)) [data-team-view] {padding-block:6px}
+#teamsRoster:has(.teams-member:nth-of-type(5)) .teams-label {padding-block:3px 9px}
+#teamsEditor #teamsFilter {width:100%;padding:7px 9px;margin-top:5px;font-size:12px}
+#teamsEditor .teams-full {font-size:12px;line-height:1.6;color:var(--muted);margin:4px}
+#teamsEditor .teams-api {flex:none;white-space:nowrap;color:var(--sub);background:var(--wash);border-radius:5px;padding:2px 6px;font-size:11px}
+#teamsEditor .teams-add>span,.teams-profile-title strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#teamsEditor .teams-add {width:100%;min-width:0}
+#teamsEditor .teams-member button[data-team-view] {min-width:0}
+#teamsEditor .teams-profile-title strong {min-width:0}
+#teamsEditor .teams-profile-title>span:not(.ava) {flex:none}
+#teamsReview section strong {max-width:100%;overflow-wrap:anywhere}
+#teamsReview section strong em {flex:none}
 .teams-label {padding:4px 6px 13px;font-size:12px;justify-content:space-between;color:var(--muted)}
 .teams-member {gap:0;padding:0 3px 0 0;margin-bottom:6px;border-radius:11px}
 .teams-member:hover,.teams-member:focus-within {background:var(--hover)}
@@ -84,6 +105,8 @@
   .teams-access {gap:0 14px}
 }
 @media(max-height:760px) {
+  #teamsRoster:has(.teams-member:nth-of-type(5)) [data-team-view] {padding-block:4px}
+  #teamsRoster:has(.teams-member:nth-of-type(5)) .teams-member {margin-bottom:2px}
   #modal:has(#teamsEditor) {padding:15px 19px}
   #modal:has(#teamsEditor) .dialogBody {max-height:calc(92vh - 133px);margin-top:8px}
   #modal:has(#teamsEditor) footer {margin-top:8px;padding-top:8px}

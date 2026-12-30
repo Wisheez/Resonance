@@ -212,7 +212,10 @@ const Rich=(()=>{
     return ok
   }
   function title(value){
-    const s=String(value??'').slice(0,4500)
+    let source=String(value??'').slice(0,4500)
+    const mention=source.match(/^\s*[@＠]([^\s，,:：。！？!?、；;]+)(?=[，,:：。！？!?、；;\s]|$)[，,:：。！？!?、；;\s]*/u)
+    if(mention&&typeof Providers!=='undefined'&&Providers.list?.().some(p=>p.name?.toLowerCase()===mention[1].toLowerCase()))source=source.slice(mention[0].length)
+    const s=source
       .replace(/^\s*(?:[@＠](?:双方|全体|所有人|Codex|Antigravity|agy|Claude(?:[ \t]+Code)?)(?=[，,:：。！？!?、；;\s]|$)[，,:：。！？!?、；;\s]*)?/i,'')
       .replace(/^(?:#|\*|-|>|\x60|\s)+/,'').replace(/\*\*|\x60/g,'')
       .replace(/^(?:你好[，,！!\s]*|(?:能否|可以|请)?(?:你们|双方)?(?:帮我|帮忙|帮我们|请你们|请问|请)(?:一起)?)[，,\s]*/,'')
@@ -226,9 +229,12 @@ const Rich=(()=>{
   }
   // Only store model identifiers, never credentials, prompts or transcripts.
   const recentKey='resonance.recentModels.v1'
-  function valid(id){
-    return typeof id==='string'&&id.length<=128&&/^[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i.test(id)&&
-      !/(?:^|\/)(?:sk-|gh[pousr]_|github_pat_|AIza|AKIA|eyJ|ya29\.|Bearer[._-])|[a-zA-Z0-9_-]{58,}|(?:password|secret|api_key|access_token)[:=]/i.test(id)
+  const apiMember=id=>typeof id==='string'&&/^api_[a-f0-9]{32}$/.test(id)
+  function valid(id,who){
+    if(typeof id!=='string'||id.length>128||/(?:^|\/)(?:sk-|gh[pousr]_|github_pat_|AIza|AKIA|eyJ|ya29\.|Bearer[._-])|[a-zA-Z0-9_-]{58,}|(?:password|secret|api_key|access_token)[:=]/i.test(id))return false
+    return apiMember(who)?/^[\w\u3400-\u9fff][\w.:/\u3400-\u9fff-]*$/u.test(id)&&
+      !id.includes('//')&&!id.endsWith('/')&&!id.split('/').some(s=>s==='.'||s==='..')&&!/^[a-z]:\//i.test(id):
+      /^[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i.test(id)
   }
   function recent(){
     try{return JSON.parse(localStorage.getItem(recentKey)||'{}')||{}}catch{return {}}
@@ -241,18 +247,25 @@ const Rich=(()=>{
       if(Array.isArray(task.calls))for(const c of task.calls.slice(-48).reverse())if(c.who===who)existing.push(c.model)
     }
     if(typeof tasks!=='undefined'&&Array.isArray(tasks))for(const t of tasks)existing.push(t.models?.[who])
-    return [...new Set(existing.filter(valid))].slice(0,12)
+    return [...new Set(existing.filter(id=>valid(id,who)))].slice(0,12)
   }
   function rememberModels(models={}){
     const choices={}
-    for(const who of ['agy','codex','claude'])choices[who]=modelChoices(who,models?.[who])
+    const providers=typeof Providers==='undefined'?[]:Providers.list?.()||[]
+    for(const who of ['agy','codex','claude',...providers.map(p=>p.id).filter(apiMember)])choices[who]=modelChoices(who,models?.[who])
     try{localStorage.setItem(recentKey,JSON.stringify(choices))}catch{}
   }
   function modelPicker(id,value,who){
-    const key=safe(id),options=modelChoices(who,value)
-    return '<span class="rich-picker"><input class="r-input" id="'+key+'" list="'+key+'-history" autocomplete="off" spellcheck="false" maxlength="128" placeholder="客户端默认模型" value="'+safe(value)+'">'+
-      '<datalist id="'+key+'-history">'+options.map((v,i)=>'<option value="'+safe(v)+'" label="'+(i===0&&value===v?'当前选择':'最近使用')+'"></option>').join('')+'</datalist>'+
-      '<button type="button" class="subtle" data-rich-default="'+key+'" title="清空模型 ID，使用客户端默认模型">恢复默认</button></span>'
+    const key=safe(id),history=modelChoices(who,value)
+    const api=apiMember(who),provider=api&&typeof Providers!=='undefined'&&Providers.get?.(who)
+    const model=provider&&valid(provider.model,who)?provider.model:''
+    const catalog=provider?Providers.models?.(who)||[]:[]
+    const options=[...new Set([...history,model,...catalog].filter(v=>valid(v,who)))].slice(0,500)
+    const hint=(api?'服务默认模型':'客户端默认模型')+(model?' · '+model:'')
+    const label=v=>v===value?'当前选择':v===model?'服务默认模型':history.includes(v)?'最近使用':'服务模型'
+    return '<span class="rich-picker"><input class="r-input" id="'+key+'" list="'+key+'-history" autocomplete="off" spellcheck="false" maxlength="128" placeholder="'+safe(hint)+'" value="'+safe(value)+'">'+
+      '<datalist id="'+key+'-history">'+options.map(v=>'<option value="'+safe(v)+'" label="'+label(v)+'"></option>').join('')+'</datalist>'+
+      '<button type="button" class="subtle" data-rich-default="'+key+'" title="清空模型 ID，使用'+safe(hint)+'">恢复默认</button></span>'
   }
   document.addEventListener('click',event=>{
     const b=event.target.closest?.('button[data-rich-default]')

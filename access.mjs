@@ -2,31 +2,38 @@ import {mkdtempSync,realpathSync,rmdirSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {redact} from './adapters.mjs'
-import {agentIds} from './modes.mjs'
+import {agentIds,isAgentId,isProviderId} from './modes.mjs'
 
 const switches=['project','web','history','sharedMemory','memberMemory']
 const check=(ok,message)=>{if(!ok)throw new Error(message)}
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 function keyed(v){
-  check(record(v)&&Object.keys(v).every(k=>agentIds.includes(k)),'团队配置包含未知成员。')
+  check(record(v)&&Object.keys(v).every(isAgentId),'团队配置包含未知成员。')
   return v
+}
+function configurationIds(values,previous,include){
+  keyed(values);keyed(previous)
+  check(Array.isArray(include)&&include.every(isAgentId),'团队配置包含未知成员。')
+  return [...new Set([...agentIds,...include,...Object.keys(values),...Object.keys(previous)])]
 }
 
 // The only recognized controls are read-only inputs to a discussion. There is
 // intentionally no switch for execution, shell, approval, paths or CLI flags.
-export function checkedAccess(values={},previous={}){
-  keyed(values);keyed(previous)
-  return Object.fromEntries(agentIds.map(id=>{
+export function checkedAccess(values={},previous={},include=[]){
+  return Object.fromEntries(configurationIds(values,previous,include).map(id=>{
     const fields=Object.hasOwn(values,id)?values[id]:{}
     check(record(fields)&&Object.keys(fields).every(k=>switches.includes(k)&&typeof fields[k]==='boolean'),'无效权限，请检查成员设置。')
-    const rights=Object.fromEntries(switches.map(k=>[k,Object.hasOwn(fields,k)?fields[k]:previous[id]?.[k]!==false]))
-    if(id==='claude')rights.web=false
+    const external=isProviderId(id)
+    const rights=Object.fromEntries(switches.map(k=>{
+      const fallback=external?previous[id]?.[k]===true:previous[id]?.[k]!==false
+      return [k,Object.hasOwn(fields,k)?fields[k]:fallback]
+    }))
+    if(id==='claude'||external)rights.web=false
     return [id,rights]
   }))
 }
-export function checkedPositions(values={},previous={}){
-  keyed(values);keyed(previous)
-  return Object.fromEntries(agentIds.map(id=>{
+export function checkedPositions(values={},previous={},include=[]){
+  return Object.fromEntries(configurationIds(values,previous,include).map(id=>{
     const input=Object.hasOwn(values,id)?values[id]:previous[id]??''
     check(typeof input==='string'&&input.length<=32&&!/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/u.test(input)&&redact(input)===input,
       '角色名称请使用 32 字以内的普通文本，不要输入凭据。')
@@ -34,16 +41,17 @@ export function checkedPositions(values={},previous={}){
   }))
 }
 export function setTeam(t,m){
-  t.access=checkedAccess(m.access,t.access)
-  t.positions=checkedPositions(m.positions,t.positions)
+  const ids=m.members===undefined?t.members:m.members
+  t.access=checkedAccess(m.access,t.access,ids)
+  t.positions=checkedPositions(m.positions,t.positions,ids)
 }
 export function teamSnapshot(t){
   const keep=record=>Object.fromEntries(t.members.map(id=>[id,record[id]]))
-  return {members:[...t.members],access:keep(t.access),positions:keep(t.positions),roles:keep(t.roles||{}),discussionMode:t.discussionMode}
+  return {members:[...t.members],memberNames:keep(t.memberNames||{}),access:keep(t.access),positions:keep(t.positions),roles:keep(t.roles||{}),discussionMode:t.discussionMode}
 }
 export function effectiveAccess(t,source,agent){
-  check(agentIds.includes(agent),'无效成员。')
-  const then=checkedAccess(source?.access)[agent],now=checkedAccess(t.access)[agent]
+  check(isAgentId(agent),'无效成员。')
+  const then=checkedAccess(source?.access,{},[agent])[agent],now=checkedAccess(t.access,{},[agent])[agent]
   return Object.fromEntries(switches.map(k=>[k,then[k]&&now[k]]))
 }
 

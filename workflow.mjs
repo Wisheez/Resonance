@@ -9,7 +9,8 @@ import { Rooms } from './rooms.mjs'
 import { memoryPlan,folderKey } from './knowledge.mjs'
 import { library,gitOverview } from './library.mjs'
 import { catalog } from './catalog.mjs'
-import { agentIds, checkedMembers } from './modes.mjs'
+import { agentIds, checkedMembers, isProviderId } from './modes.mjs'
+import { ProviderRegistry } from './providers.mjs'
 import { checkedAccess } from './access.mjs'
 import { people } from './discussion.mjs'
 
@@ -77,7 +78,11 @@ export function makePrompt(task, phase, background='') {
 export class Workspace {
   constructor(file, send, deps={}) {
     this.send=send
-    this.api={detect,runAgent,inspectRepo,snapshot,changes,...deps}
+    this.providers=deps.providers??new ProviderRegistry(file)
+    const cli=deps.runAgent||runAgent
+    this.api={detect,inspectRepo,snapshot,changes,...deps,
+      runAgent:args=>isProviderId(args.agent)?this.providers.run(args):cli(args)}
+    this.modelRequests=new Map()
     this.db=new DatabaseSync(file)
     this.db.exec('PRAGMA busy_timeout=3000; CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, updated INTEGER NOT NULL, data TEXT NOT NULL)')
     this.write=this.db.prepare('INSERT OR REPLACE INTO tasks VALUES (?,?,?)')
@@ -119,7 +124,15 @@ export class Workspace {
   clientStatus(){
     const details={}
     const paths=this.api.detect(details)
-    return {clients:Object.fromEntries(agentIds.map(id=>[id,!!paths[id]])),details}
+    const providers=this.providers.list()
+    const clients=Object.fromEntries(agentIds.map(id=>[id,!!paths[id]]))
+    for(const p of providers)clients[p.id]=true
+    return {clients,details,providers,providerError:!!this.providers.unavailable}
+  }
+  allAccess(changes={}){
+    const ids=this.providers.list().map(p=>p.id)
+    const defaults=Object.fromEntries(ids.map(id=>[id,{}]))
+    return checkedAccess(changes,defaults)
   }
   openItem(id){
     if(typeof id==='string'&&id.startsWith('room:'))return this.rooms.notify(this.rooms.read(id),true)
@@ -138,15 +151,42 @@ export class Workspace {
         this.send({type:'clients',...this.clientStatus(),manual:agentIds.includes(m.manual)?m.manual:null})
         return
       }
+      if(m.type==='provider.cancel'){
+        this.modelRequests.get(m.request)?.abort()
+        return
+      }
+      if(['provider.save','provider.remove','provider.models'].includes(m.type)){
+        check(!this.active,'请先等待本轮发言结束。')
+        check(typeof m.request==='string'&&/^provider-[0-9]{1,12}$/.test(m.request),'请求编号无效。')
+        if(m.type==='provider.models'){
+          check(this.modelRequests.size===0,'正在获取模型列表，请稍后再试。')
+          const ctl=new AbortController()
+          this.modelRequests.set(m.request,ctl)
+          try{
+            const models=await this.providers.models(m,ctl.signal)
+            if(!ctl.signal.aborted)this.send({type:'provider.models',request:m.request,models})
+          }finally{this.modelRequests.delete(m.request)}
+        }else{
+          check(!this.modelRequests.size,'请先等待模型列表查询结束。')
+          const p=m.type==='provider.save'?this.providers.save(m):this.providers.remove(m)
+          this.send({type:'provider.changed',id:p?.id??m.id,request:m.request,removed:m.type==='provider.remove',...this.clientStatus()})
+        }
+        return
+      }
       if(m.type==='catalog'){
         const members=m.members===undefined?agentIds:checkedMembers(m.members)
-        this.send({type:'catalog',request:m.request,models:await catalog(members)})
+        const models=await catalog(members)
+        for(const id of members.filter(isProviderId)){
+          const p=this.providers.get(id)
+          models[id]=p?[p.model]:[]
+        }
+        this.send({type:'catalog',request:m.request,models})
         return
       }
       if(m.type==='inspect'){
         const cwd=directory(m.path)
         const repo=await this.api.inspectRepo(cwd)
-        const {inheritance,memberPlans}=this.rooms.knowledge.inspect(cwd)
+        const {inheritance,memberPlans}=this.rooms.knowledge.inspect(cwd,true,this.allAccess())
         this.send({type:'project',cwd,repo,request:m.request,inheritance,memberPlans})
         return
       }
@@ -161,7 +201,7 @@ export class Workspace {
           this.send({type:'research.git',cwd,request:m.request,repo:await gitOverview(cwd)})
           return
         }
-        const access=checkedAccess(m.access)
+        const access=this.allAccess(m.access)
         if(m.type==='research.write'){
           check(!this.active,'请等待本轮结束后再更新项目记忆。')
           this.rooms.knowledge.write(cwd,m)
@@ -324,5 +364,9 @@ export class Workspace {
       this.send({type:'focus'})
     }
   }
-  close(){this.rooms.close();this.db.close()}
+  close(){
+    for(const ctl of this.modelRequests.values())ctl.abort()
+    this.providers.close?.()
+    this.rooms.close();this.db.close()
+  }
 }

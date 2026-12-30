@@ -83,6 +83,10 @@ $encoding=[Text.UTF8Encoding]::new($false)
 $stamp=Join-Path $cache 'Version.cs'
 [IO.File]::WriteAllText($stamp,('[assembly: System.Reflection.AssemblyVersion("'+$version+'.0")]'),$encoding)
 $launcher=Join-Path $cache 'Resonance.exe'
+$vault=Join-Path $root 'runtime\ProviderVault.exe'
+& $csc /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 /reference:System.Security.dll "/out:$vault" "$root\ProviderVault.cs" $stamp
+if ($LASTEXITCODE) {throw 'Failed to compile the Windows key storage bridge.'}
+$payload.Add('runtime\ProviderVault.exe')
 $options=@('/nologo','/target:winexe','/platform:x64','/optimize+','/codepage:65001',
     '/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll','/reference:System.Web.Extensions.dll',
     '/reference:System.IO.Compression.dll','/reference:System.Net.Http.dll',
@@ -98,12 +102,14 @@ if (!$Package) {return}
 foreach ($f in @('Resonance.exe','LICENSE','README.md','README.en.md','THIRD_PARTY.md',
     'access.mjs','adapters.mjs','catalog.mjs','discussion.mjs','engine.mjs','history-backup.mjs',
     'knowledge.mjs','library.mjs','materials.mjs','modes.mjs','office.mjs','pdf-preview.mjs',
+    'providers.mjs','provider-http.mjs',
     'references.mjs','repo.mjs','rooms.mjs','workflow.mjs')) { $payload.Add($f) }
 foreach ($f in @('agy.svg','app.js','codex.svg','index.html','library.css','library.js','marked-LICENSE.md',
     'marked.umd.js','modes.css','modes.js','orbit.svg','projects.css','projects.js','research.css','research.js',
     'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css','updates.css','updates.js',
-    'claude.svg','members.js','members.css','teams.js','teams.css','memory.css')) { $payload.Add("public\$f") }
-foreach ($f in 'overview.png','context.png','modes.png','members.png','team.png','permissions.png','memory-preview.png') { $payload.Add("docs\$f") }
+    'claude.svg','members.js','members.css','teams.js','teams.css','memory.css',
+    'providers.js','providers.css')) { $payload.Add("public\$f") }
+foreach ($f in 'overview.png','context.png','modes.png','members.png','team.png','permissions.png','memory-preview.png','providers.png') { $payload.Add("docs\$f") }
 $dist=Join-Path $root 'dist'
 [void](New-Item -ItemType Directory -Path $dist -Force)
 $file=Join-Path $dist "Resonance-$version-win-x64.zip"

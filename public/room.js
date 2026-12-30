@@ -259,7 +259,7 @@ const Room=(()=>{
      !archived&&a('quote','引用','quote'),
      a('star',e.star?'已收藏':'收藏','bookmark',e.star?'r-starred':''),
      a('tag','标注','tag'),a('branch','分支','branch'),
-     !archived&&!me&&!muted&&Members.selected(t).includes(e.who)&&a('redo','重新回答','redo'),
+     !archived&&!me&&!muted&&Members.ids.includes(e.who)&&Members.selected(t).includes(e.who)&&a('redo','重新回答','redo'),
      a('remember','记住','memory')
    ].filter(Boolean).join('')
    const post='<article class="r-message '+(me?'r-me':'r-ai')+'" id="entry-'+esc(e.id)+'">'+(me?'<span class="ava self">我</span>':ava(e.who))+'<div class="r-post"><div class="r-meta"><b>'+esc(who)+'</b><span>'+esc(title)+'</span><time title="'+esc(date(e.at))+'">'+time(e.at)+'</time>'+tag+'</div><div class="r-bubble body">'+quote+format(e.text)+(e.registry?'<blockquote class="registry">Crossref 登记信息\n'+esc(e.registry)+'</blockquote>':'')+attachments+'</div><div class="r-actions">'+buttons+'</div></div></article>'
@@ -269,7 +269,7 @@ const Room=(()=>{
    if(!$('rProgress'))return
    $('rProgress').innerHTML=t.calls.filter(c=>c.status==='active').map(c=>{
      const m=logs.get(t.id+c.who)
-     return '<div class="r-status">'+ava(c.who)+'<div><b>'+names[c.who]+'</b><span>'+(m?.preview?'公开答复预览':esc(m?.text||'正在准备发言…'))+'</span>'+(m?.preview?'<p>'+esc(m.text)+'</p>':'')+'</div></div>'
+     return '<div class="r-status">'+ava(c.who)+'<div><b>'+esc(names[c.who])+'</b><span>'+(m?.preview?'公开答复预览':esc(m?.text||'正在准备发言…'))+'</span>'+(m?.preview?'<p>'+esc(m.text)+'</p>':'')+'</div></div>'
    }).join('')
  }
  function show(t,select){
@@ -346,12 +346,21 @@ const Room=(()=>{
    if(!here())return
    send('room.'+type,{id:task.id,rev:task.rev,...data})
  }
- function next(more){
+ function next(more,confirmed=false){
    if(!here()||!$('roomText')||busy||pendingSend)return
    remember()
    const d=draft(),text=d.text.trim()
    if(!text&&!more){$('roomText').focus();return toast('写下你的观点，或选择「继续一轮」。')}
    if(more&&(text||d.quote||d.files.length))return toast('当前有未发送的内容。请发送或清空后再继续一轮。')
+   if(more&&!confirmed){
+     const t=task,limited=Members.selected(t).filter(id=>Providers.is(id)&&!Teams.rights(t.cwd,id,t).history)
+     if(limited.length){
+       Modes.cancel();Modes.refresh(t.cwd,t)
+       return modal('继续前核对上下文','<p>'+esc(limited.map(id=>names[id]).join('、'))+' 未开启历史发言，无法看到先前的问题和回答。可先在「团队与权限」中开启历史，或直接输入新的问题。</p>',()=>{
+         if(t.id===task?.id&&t.rev===task.rev)next(true,true)
+       },'仍继续一轮')
+     }
+   }
    forceBottom=true;pendingSend=task.id
    call('next',{...Modes.payload(task.cwd,task,more?'both':d.target),text,continue:more,target:more?'both':d.target,quote:d.quote?.id,files:d.files})
  }
@@ -360,8 +369,8 @@ const Room=(()=>{
    const m=t?.models||Teams.models(selection?.cwd,Members.ids)
    const meta=t?field('讨论标题',input('roomTitle',t.title))+field('项目显示名称',input('rProject',t.project))+'<p class="pathname">'+esc(t.cwd)+'</p>':''
    const team=Members.selected(t)
-   const fields=team.map(id=>field(names[id]+' 模型 ID',Rich.modelPicker(id+'Model',m[id]||'',id))).join('')
-   modal(t?'讨论设置':'选择模型',meta+fields+'<p>只显示本场成员。留空使用各自默认模型，可手输 ID 或选择近期记录。刷新不提交对话。'+(team.includes('agy')?'查询 Antigravity 模型列表可能联网。':'')+'</p><button id="fetchModels" type="button" class="mild">'+icon('redo')+'刷新模型列表</button><p id="modelStatus" aria-live="polite"></p>',()=>{
+   const fields=team.map(id=>field(esc(names[id])+' 模型 ID',Rich.modelPicker(id+'Model',m[id]||'',id))).join('')
+   modal(t?'讨论设置':'选择模型',meta+fields+'<p>只显示本场成员。留空使用各自默认模型，可手输 ID 或选择近期记录。刷新不提交对话。'+(team.some(Providers.is)?'API 列表可在「API 与本地模型」中获取。':'')+(team.includes('agy')?'查询 Antigravity 模型列表可能联网。':'')+'</p><button id="fetchModels" type="button" class="mild">'+icon('redo')+'刷新模型列表</button><p id="modelStatus" aria-live="polite"></p>',()=>{
      const models=Object.fromEntries(team.map(id=>[id,$(id+'Model').value.trim()]))
      Rich.rememberModels(models)
      if(t)call('settings',{models,title:$('roomTitle').value,project:$('rProject').value})
@@ -375,11 +384,11 @@ const Room=(()=>{
  let modelSerial=0
  function memory(t,e){Research.edit(t,null,e)}
  function stats(t){
-   const list=[...new Set([...Members.selected(t),...t.calls.map(c=>c.who)])].filter(id=>Members.ids.includes(id)).map(w=>{
+   const list=[...new Set([...Members.selected(t),...t.calls.map(c=>c.who)])].filter(id=>Members.ids.includes(id)||Providers.is(id)).map(w=>{
      const calls=t.calls.filter(c=>c.who===w)
      const available=calls.filter(c=>Number.isFinite(c.usage?.input)&&Number.isFinite(c.usage?.output))
      const sum=k=>available.reduce((n,c)=>n+c.usage[k],0).toLocaleString('zh-CN')
-     return '<h3>'+names[w]+'　'+calls.length+' 次</h3><p>已完成 '+calls.filter(c=>c.status==='complete').length+' 次，返回用量 '+available.length+' 次。</p><p>'+(available.length?'输入 '+sum('input')+'　输出 '+sum('output')+' tokens':'客户端尚未提供具体用量。')+'</p>'
+     return '<h3>'+esc(names[w])+'　'+calls.length+' 次</h3><p>已完成 '+calls.filter(c=>c.status==='complete').length+' 次，返回用量 '+available.length+' 次。</p><p>'+(available.length?'输入 '+sum('input')+'　输出 '+sum('output')+' tokens':'客户端尚未提供具体用量。')+'</p>'
    }).join('')
    modal('本次讨论用量',list+'<p>统计包含重试，不含父讨论。仅累计客户端实际提供的用量，费用请以服务商记录为准。</p>')
  }
@@ -464,7 +473,7 @@ const Room=(()=>{
    if(key==='forget')return modal('移除这条项目记忆？','<p>'+esc(t.memories.find(m=>m.id===id)?.text)+'</p><p>后续不再作为项目记忆传递。既有聊天记录保持原样。</p>',()=>call('memory',{remove:id,confirmed:true}),'确认移除')
    if(key==='summary'||key==='verify'){
      const verify=key==='verify'
-     const form=verify?field('文献题名、DOI 或完整引用',textArea('verifyText','',2200))+'<label class="r-check"><input type="checkbox" id="verifyRegistry">另向 Crossref 查询最多 3 个公开 DOI</label><p>仅勾选时向 Crossref 提交识别出的 DOI。所选成员会根据输入检索文献。请复查原文链接，登记信息无法证明文中结论。</p>':'<p>整理共识、分歧、证据缺口和待验证问题。不会自动写入项目记忆。</p>'
+     const form=verify?field('文献题名、DOI 或完整引用',textArea('verifyText','',2200))+'<label class="r-check"><input type="checkbox" id="verifyRegistry">另向 Crossref 查询最多 3 个公开 DOI</label><p>仅勾选时向 Crossref 提交识别出的 DOI。所选成员会根据输入检索文献。请复查原文链接，登记信息无法证明文中结论。</p>':'<p>整理共识、分歧、证据缺口和待验证问题。不会自动写入项目记忆。</p><p id="summaryScope" hidden>该 API 成员未开启历史发言，无法总结过往讨论。请换一位成员，或先到「团队与权限」中调整。</p>'
      modal(verify?'文献核实':'阶段总结',form+field('由谁来完成',select('askWhom',Members.selected(t).map(id=>[id,names[id]]),Members.selected(t).includes('codex')?'codex':Members.selected(t)[0])),()=>call(key,{target:$('askWhom').value,registry:verify&&$('verifyRegistry').checked,text:verify?$('verifyText').value:''}),verify?'开始核实':'生成总结')
      if(verify){
        const limit=()=>{
@@ -474,6 +483,13 @@ const Room=(()=>{
          $('verifyRegistry').parentElement.title=locked?'该成员未开启网页工具，仅可核对已有资料。':''
        }
        $('askWhom').onchange=limit;limit()
+     }else{
+       const check=()=>{
+         const id=$('askWhom').value,missing=Providers.is(id)&&!Teams.rights(t.cwd,id,t).history
+         $('summaryScope').hidden=!missing
+         $('modal').querySelector('[data-action=accept]').disabled=missing
+       }
+       $('askWhom').onchange=check;check()
      }
      return
    }
