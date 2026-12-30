@@ -99,7 +99,7 @@ const Members=(()=>{
         if(initial!==chosen.join(','))send('room.settings',{id:t.id,rev:t.rev,members:[...chosen]})
         else Modes.refresh(t.cwd,t)
       }else{
-        hero();monitors();Modes.refresh(cwd);$('roomGoal').focus()
+        Room.refresh();monitors();$('roomGoal').focus()
       }
     },t?'保存成员':'使用所选成员')
     function refresh(){
@@ -140,5 +140,5 @@ const Members=(()=>{
   function init(){
     $('taskAdvisor').onchange=()=>setAdvisor($('taskAdvisor').value)
   }
-  return {ids,selected,visible,hero,tool,menuButton,editor,pathLine,updateEditor,setAdvisor,init}
+  return {ids,selected,visible,hero,tool,menuButton,editor,pathLine,updateEditor,setAdvisor,init,remember}
 })()

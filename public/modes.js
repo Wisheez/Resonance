@@ -23,7 +23,7 @@ const Modes=(()=>{
   const guard=(k,t,ids)=>armed?.scope===k&&armed.owner===(t?.id||null)&&armed.roster===signature(ids)
   const cleanCwd=cwd=>String(cwd||'').replaceAll('/','\\').replace(/\\+$/,'').toLowerCase()
   function scope(cwd,t){
-    if(t?.standalone)return 'room:'+t.id
+    if(t?.id)return 'room:'+t.id
     return cwd?'folder:'+cleanCwd(cwd):pendingDraft
   }
   const key=k=>'resonance.modes.v1.'+k
@@ -34,6 +34,14 @@ const Modes=(()=>{
   }
   function options(cwd,t){
     const k=scope(cwd,t)
+    // A room owns its roles. An unsent edit from the legacy dialog may override
+    // them locally only while the same saved configuration is still current.
+    if(t?.id){
+      const saved=valid(t),pending=cache.get(k)
+      if(pending?.base===JSON.stringify(saved))return pending.edited
+      cache.delete(k)
+      return saved
+    }
     if(cache.has(k))return cache.get(k)
     if(k!==pendingDraft)try{
       const saved=localStorage.getItem(key(k))
@@ -41,12 +49,24 @@ const Modes=(()=>{
     }catch{}
     return valid(t)
   }
-  function remember(k,v){
+  function remember(k,v,t){
+    if(t?.id){
+      cache.set(k,{base:JSON.stringify(valid(t)),edited:v})
+      return
+    }
     cache.set(k,v)
     if(k!==pendingDraft){
       try{localStorage.setItem(key(k),JSON.stringify(v))}
       catch{toast('无法保存本机偏好，当前窗口仍可使用。')}
     }
+  }
+  function teamDefaults(cwd,value){
+    cancel()
+    remember(scope(cwd,null),valid(value))
+  }
+  function resetRoom(t){
+    if(t?.id)cache.delete(scope(t.cwd,t))
+    cancel()
   }
   function caption(cwd,t){
     const v=options(cwd,t)
@@ -90,7 +110,7 @@ const Modes=(()=>{
       '<label class="r-field">下次发言轮数<select id="modeRounds">'+rounds+'</select></label></div>'+
       '<p id="modeHelp"></p><p id="modeAutoHelp"></p>'+
       ids.map(role).join('')+
-      '<p>'+(k.startsWith('folder:')?'同一项目目录下共用模式与角色。':'模式和角色仅供这场独立讨论使用。')+
+      '<p>'+(t?'仅影响本场下次发言。':k.startsWith('folder:')?'同一项目的新讨论共用模式与角色。':'仅用于下一场独立讨论。')+
       '连续轮数只对下次全员发言有效。单独点名或更换成员后不接续。请勿输入密钥。</p></div>'
     modal('讨论模式与角色',body,()=>{
       const roles=Object.fromEntries(ids.map(id=>[id,$('role-'+id).value]))
@@ -98,7 +118,7 @@ const Modes=(()=>{
       const sensitive=/(?:密码|密钥|password|api[_-]?key|secret|token|authorization|cookie)\s*[:：=＝]|(?:sk-|gh[pousr]_|github_pat_|Bearer\s+)[\w.-]{6,}|PRIVATE KEY|[\0\u202a-\u202e\u2066-\u2069]/i
       if(Object.values(next.roles).some(role=>sensitive.test(role)))return toast('角色中疑似含有凭据或控制字符，未保存。')
       const n=Number($('modeRounds').value)
-      remember(k,{discussionMode:next.discussionMode,roles:{...v.roles,...next.roles}})
+      remember(k,{discussionMode:next.discussionMode,roles:{...v.roles,...next.roles}},t)
       armed=next.discussionMode!=='hosted'&&Number.isInteger(n)&&n>=2&&n<=5?
         {scope:k,count:n,owner:t?.id||null,roster:signature(ids)}:null
       refresh(cwd,t)
@@ -193,6 +213,7 @@ const Modes=(()=>{
   }
   function observe(t,prev){
     if(!t||t.mode!=='room'){cancel();return}
+    if(typeof Teams!=='undefined')Teams.observe(t,prev)
     if(t.standalone&&t.state==='speaking'&&t.round===1&&t.job?.independent&&!prev?.id)cache.delete(pendingDraft)
     refresh(t.cwd,t)
     if(t.state==='listening')applyNote(t)
@@ -261,5 +282,7 @@ const Modes=(()=>{
     }
     $('compareRound').onchange=draw;draw()
   }
-  return {open,compare,payload,observe,cancel,refresh,caption}
+  return {open,compare,payload,observe,cancel,refresh,caption,
+    configuration:(cwd,t)=>valid(options(cwd,t)),teamDefaults,resetRoom,
+    choices:()=>Object.entries(styles).map(([id,[name]])=>[id,name])}
 })()

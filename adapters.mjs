@@ -161,10 +161,12 @@ function friendlyError(label, details, code) {
   return new Error(label + ' ' + (hint ?? (code ? '运行失败（退出码 ' + code + '），请检查 CLI 的登录和服务状态。' : '没有返回完整的最终回答，已暂停。')))
 }
 
-function childEnvironment(agent) {
+function childEnvironment(agent,access) {
   const env = { ...process.env }
   for (const key of Object.keys(env)) {
     if (/^(?:CODEX_(?!HOME$|API_KEY$).*|(?:DUODESK|RESONANCE)_.*)$/i.test(key)) delete env[key]
+    if (access && !access.project &&
+        /^(?:PWD|OLDPWD|INIT_CWD|GIT_.*|VSCODE_.*|NODE_OPTIONS|NODE_PATH|BUN_OPTIONS|BASH_ENV|ENV|PYTHONPATH)$/i.test(key)) delete env[key]
     if (agent === 'claude' &&
         /^(?:CODEX_.*|GEMINI_.*|OPENAI_.*|NODE_OPTIONS|NODE_PATH|BUN_OPTIONS|BUN_RUNTIME_TRANSPILER_CACHE_PATH|CLAUDECODE|CLAUDE_CODE_(?!OAUTH_TOKEN$|USE_BEDROCK$|USE_VERTEX$|USE_FOUNDRY$).*|CLAUDE_PLUGIN_.*)$/i.test(key)) delete env[key]
   }
@@ -226,7 +228,34 @@ function toolActivity(tool) {
 
 // Accept only public fields, and require both a final message and a completion event.
 // A partial result followed by EOF must never trigger the next agent.
-function transcript(agent, emit, cwd, round) {
+class AccessViolation extends Error {
+  constructor(){super('客户端报告了权限外的工具操作，本次调用已停止，已拒绝该答复。')}
+}
+
+// A transcript is a second line of defense, not proof of prevention. In
+// particular, Antigravity can report a provider search after it was requested.
+function checkReportedTool(agent,name,access){
+  if(!access)return
+  if(agent==='claude'){
+    if(name==='EndConversation')return
+    if(!access.project||!['Read','Glob','Grep'].includes(name))throw new AccessViolation()
+    return
+  }
+  if(agent==='codex'){
+    if(['agent_message','reasoning','todo_list','error'].includes(name))return
+    if(name==='web_search'&&access.web)return
+    if(!access.project||['web_search','mcp_tool_call','file_change','collab_tool_call'].includes(name))throw new AccessViolation()
+    return
+  }
+  const browser=['search_web','web_search','read_url','read_url_content','view_content_chunk']
+  const files=['read','read_file','view_file','view_file_outline','view_code_item','list_dir','ls',
+    'grep','grep_search','find_by_name','glob','codebase_search','search_dir','find_file','view_image']
+  if((!access.project||!access.web)&&
+     !(access.project&&files.includes(name))&&!(access.web&&browser.includes(name)))throw new AccessViolation()
+  if(/^(?:mcp(?:_|$)|write_file$|edit_file$|run_command$|command$|shell$|bash$|write_to_file$)/.test(name))throw new AccessViolation()
+}
+
+function transcript(agent, emit, cwd, round, access) {
   function localFile(value) {
     if(typeof value!=='string'||!value||value.includes('\0')) return ''
     const relative=path.relative(cwd,path.resolve(cwd,value))
@@ -251,6 +280,7 @@ function transcript(agent, emit, cwd, round) {
   }
   function codex(event) {
     const { type, item } = event
+    if (item && ['item.started','item.updated','item.completed'].includes(type))checkReportedTool(agent,item.type,access)
     if (type === 'turn.started') activity('已接收任务')
     if (type === 'turn.completed') {
       reportUsage(event.usage)
@@ -297,6 +327,10 @@ function transcript(agent, emit, cwd, round) {
       diagnostic(event.error?.message || event.error || event.message)
     }
     const content=event.message?.content
+    if(event.type==='assistant'&&Array.isArray(content)){
+      for(const block of content)if(block?.type==='tool_use'||block?.type==='server_tool_use')
+        checkReportedTool('claude',block.name,access)
+    }
     if (Array.isArray(content) && !event.parent_tool_use_id) {
       for (const item of content) {
         if (event.type === 'assistant' && item?.type === 'tool_use') {
@@ -341,6 +375,7 @@ function transcript(agent, emit, cwd, round) {
   function agy(event) {
     if (event.init) activity('已接收任务')
     const step = event.step_update
+    if(step?.step_type==='tool')checkReportedTool(agent,String(step.tool_name||'').replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase(),access)
     if (step && typeof step.step_type === 'string' && !shown.has(step.step_index + '/' + step.state)) {
       // step_update.text_delta can contain non-public model data. Only map known
       // step names to fixed activity labels, and wait for the full result.response.
@@ -423,8 +458,28 @@ export function validateModel(model = '') {
   return model
 }
 
-function command(agent, phase, prompt, model, images) {
+function discussionAccess(phase,access){
+  if(phase!=='round')return null
+  if(access===undefined)return {project:true,web:true}
+  if(!access||typeof access!=='object'||Array.isArray(access)||
+    !Object.hasOwn(access,'project')||!Object.hasOwn(access,'web')||
+    typeof access.project!=='boolean'||typeof access.web!=='boolean')
+    throw new Error('讨论权限格式无效，请重新确认成员权限。')
+  return {project:access.project,web:access.web}
+}
+
+function requireEmptyWorkspace(cwd,images){
+  if(!Array.isArray(images)||images.length)throw new Error('无项目权限的成员不能接收图片附件。')
+  try{
+    if(localPath(cwd)&&lstatSync(cwd).isDirectory()&&readdirSync(cwd).length===0)return
+  }catch{}
+  throw new Error('无项目权限时必须使用独立空目录，本次未启动客户端。')
+}
+
+function command(agent, phase, prompt, model, images, access) {
   const selection = model ? ['--model', model] : []
+  const files=access?.project??true
+  const web=access?.web??true
   if(agent==='claude'){
     // Fail closed if a client does not support any of these options. Safe mode
     // preserves CLI sign-in. Organization-enforced policy remains authoritative.
@@ -436,18 +491,23 @@ function command(agent, phase, prompt, model, images) {
       args:['--print','--verbose','--output-format','stream-json','--input-format','text',
         '--no-session-persistence','--restricted','--safe-mode','--no-chrome',
         '--disable-slash-commands','--strict-mcp-config','--permission-mode','dontAsk',
-        '--permission-prompts','none','--tools','Read,Glob,Grep',
-        '--disallowedTools','mcp__*,Bash,PowerShell,Write,Edit,NotebookEdit,Agent,Task,WebFetch,WebSearch,Skill',
+        '--permission-prompts','none','--tools',files?'Read,Glob,Grep':'',
+        '--disallowedTools',(files?'':'Read,Glob,Grep,')+'mcp__*,Bash,PowerShell,Write,Edit,NotebookEdit,Agent,Task,WebFetch,WebSearch,Skill',
         '--settings',JSON.stringify(settings),...selection],
       input:prompt
     }
   }
   if (agent === 'codex') {
     const policy = phase === 'execute' ? 'workspace-write' : 'read-only'
-    const media=phase==='round'?images.flatMap(file=>['--image',file]):[]
+    const media=phase==='round'&&files?images.flatMap(file=>['--image',file]):[]
     // Use the built-in web tool. The local command sandbox remains read-only.
-    const discussion = phase === 'round' ? ['--web-search', 'live', '--no-read-memories',
-      '--disable','apps','--disable','browser_use','-c','mcp_servers={}'] : []
+    // shell_tool controls command exposure. unified_exec alone does not remove
+    // execution tools. Unsupported feature names must fail, never be retried.
+    const disabled=['apps','browser_use','computer_use','hooks','plugins','multi_agent_v2','image_generation']
+    if(!files)disabled.push('shell_tool','shell_snapshot','view_image','code_mode','code_mode_host','code_mode_only')
+    const discussion = phase === 'round' ? ['--web-search', web?'live':'disabled', '--no-read-memories',
+      ...disabled.flatMap(name=>['--disable',name]),'-c','mcp_servers={}',
+      ...(!files?['--ignore-user-config','-c','project_doc_max_bytes=0']:[])] : []
     return {
       args: ['--no-daemon', '--ask-for-approval', 'never', 'exec', '--json', '--ephemeral',
         '--skip-git-repo-check', '--no-subagents', '--color', 'never', '--sandbox', policy,
@@ -465,8 +525,13 @@ function command(agent, phase, prompt, model, images) {
   }
   if (windows && escapedSize + slashes > 30_000) throw new Error('Antigravity 的任务上下文过长，请缩短输入或新建讨论。')
   // Restrict this one invocation only. Do not change the user's global or IDE settings.
+  const deny=['write_file(*)','command(*)','mcp(*)']
+  if(!files)deny.push('read_file(*)')
+  if(!web)deny.push('read_url(*)')
+  if(!files||!web)deny.push('execute_url(*)','download_url(*)')
   const readOnly = phase === 'round' ? ['--settings',JSON.stringify({
-    permissions:{deny:['write_file(*)','command(*)','mcp(*)']},allowNonWorkspaceAccess:false
+    permissions:{deny},allowNonWorkspaceAccess:false,
+    toolPermission:!files&&!web?'strict':'request-review'
   })] : []
   return {
     args: ['--mode', 'plan', '--no-server', '--sandbox', '--disable-slash-commands',
@@ -475,7 +540,7 @@ function command(agent, phase, prompt, model, images) {
   }
 }
 
-export async function runAgent({ agent, phase, cwd, prompt, model, images=[], signal, onEvent = () => {},
+export async function runAgent({ agent, phase, cwd, prompt, model, images=[], signal, access, onEvent = () => {},
   timeoutMs = (phase === 'execute' ? 120 : 45) * 60_000 }) {
   const cancelled = () => new DOMException('本轮任务已停止。', 'AbortError')
   if (signal?.aborted) throw cancelled()
@@ -484,6 +549,8 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
       (agent !== 'codex' && phase === 'execute')) throw new Error('协作角色或阶段不正确。')
   const selection = validateModel(model)
   if (!path.isAbsolute(cwd) || typeof prompt !== 'string' || !prompt.trim()) throw new Error('请选择有效的项目目录并填写任务。')
+  const limits=discussionAccess(phase,access)
+  if(limits&&!limits.project)requireEmptyWorkspace(cwd,images)
   const label = {codex:'Codex',agy:'Antigravity',claude:'Claude Code'}[agent]
   const details={}
   const file = detect(details)[agent]
@@ -491,13 +558,14 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
   if (!file) throw new Error('未找到 ' + label + ' 命令行程序，请检查安装和 PATH。')
   if(agent==='claude')await verifyClaudeProgram(file,signal)
   if(signal?.aborted)throw cancelled()
-  const { args, input } = command(agent, phase, prompt, selection, images)
+  if(agent==='claude'&&limits&&!limits.project)requireEmptyWorkspace(cwd,images)
+  const { args, input } = command(agent, phase, prompt, selection, images, limits)
 
   return new Promise((resolve, reject) => {
     let child
     try {
       child = childProcess.spawn(file, args, {
-        cwd, env: childEnvironment(agent), windowsHide: true, shell: false,
+        cwd, env: childEnvironment(agent,limits), windowsHide: true, shell: false,
         detached: !windows, stdio: ['pipe', 'pipe', 'pipe'],
       })
     } catch {
@@ -506,7 +574,7 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
     }
     let pending = ''
     let stopped = null
-    const { state, diagnostic, line } = transcript(agent, onEvent, cwd, phase === 'round')
+    const { state, diagnostic, line } = transcript(agent, onEvent, cwd, phase === 'round',limits)
     function releasePipes() {
       child.stdout.destroy()
       child.stderr.destroy()
@@ -538,8 +606,8 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
           if (stopped) break
           line(entry)
         }
-      } catch {
-        stop(new Error(label + ' 消息处理失败，已暂停。'))
+      } catch (error) {
+        stop(error instanceof AccessViolation ? error : new Error(label + ' 消息处理失败，已暂停。'))
       }
     }
     child.stdout.setEncoding('utf8').on('data', receive)

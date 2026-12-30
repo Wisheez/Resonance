@@ -15,14 +15,17 @@
 <link rel="stylesheet" href="research.css?v=3">
 <link rel="stylesheet" href="updates.css?v=1">
 <link rel="stylesheet" href="members.css?v=4">
+<link rel="stylesheet" href="teams.css?v=4.1">
+<link rel="stylesheet" href="memory.css?v=4.1">
 <script defer src="marked.umd.js?v=17"></script>
 <script defer src="rich.js?v=1"></script>
 <script defer src="library.js?v=1"></script>
 <script defer src="members.js?v=4"></script>
-<script defer src="modes.js?v=4"></script>
-<script defer src="research.js?v=3"></script>
+<script defer src="modes.js?v=4.1"></script>
+<script defer src="teams.js?v=4.1"></script>
+<script defer src="research.js?v=4.1"></script>
 <script defer src="session.js?v=3"></script>
-<script defer src="room.js?v=3.0"></script>
+<script defer src="room.js?v=4.1"></script>
 <script defer src="projects.js?v=3.0"></script>
 <script defer src="updates.js?v=1"></script>
 <script defer src="app.js?v=4"></script>
@@ -66,7 +69,10 @@
       <div class="wave" aria-hidden="true"></div>
       <h1>今天想讨论什么？</h1>
       <p class="intro" id="roomIntro">首轮独立回答，默认逐轮等你发言</p>
-      <div id="roomMembers" aria-label="参与讨论的成员"></div>
+      <div class="roster-bar">
+        <div id="roomMembers" aria-label="参与讨论的成员"></div>
+        <button type="button" data-action="r-teams" id="draftTeams" title="管理角色、预设和权限"><i data-icon="sliders"></i>团队与权限</button>
+      </div>
       <div class="compose">
         <textarea id="roomGoal" rows="3" maxlength="4500" aria-label="核心议题" placeholder="输入你的问题，或分享一个研究思路…"></textarea>
         <div id="startFiles" class="fileRow"></div>

@@ -13,7 +13,7 @@ const Room=(()=>{
  const initial=()=>({text:'',target:'both',files:[],quote:null})
  const folderDrafts=new Map()
  let fresh=initial()
- let selection=null,waiting=false,choosing=null,picking=null,custom={},pendingSend=null
+ let selection=null,waiting=false,choosing=null,picking=null,pendingSend=null
  function draft(t=here()){
    if(!t)return fresh
    if(!draftsById.has(t.id))draftsById.set(t.id,initial())
@@ -84,11 +84,19 @@ const Room=(()=>{
    if(!$(container))return
    $(container).innerHTML=d.files.map((file,i)=>actionButton('remove',i,lastPart(file)+' ×','material','files')).join('')
  }
- function updateHint(cwd,info){
-   if(selection&&Projects.keyOf(cwd)===Projects.keyOf(selection.cwd))selection.inheritance=info
+ function updateHint(cwd,info,plans){
+   if(selection&&Projects.keyOf(cwd)===Projects.keyOf(selection.cwd)){
+     selection.inheritance=info
+     if(plans)selection.memberPlans=plans
+   }
    if(!selection)return
    const count=selection.inheritance?.ids?.length||0
-   $('kbHomeCount').textContent='继承 '+count+' 条项目记忆'+(selection.inheritance?.skipped?' · '+selection.inheritance.skipped+' 条未选入':'')
+   const split=Members.selected().some(w=>{
+     const rights=Teams.rights(selection.cwd,w)
+     return !rights.sharedMemory||!rights.memberMemory||selection.memberPlans?.[w]?.memberCount
+   })
+   $('kbHomeCount').textContent=split?'按成员权限继承记忆':'继承 '+count+' 条项目记忆'+(selection.inheritance?.skipped?' · '+selection.inheritance.skipped+' 条未选入':'')
+   $('kbHomeCount').title='具体内容见「项目概览 → 上下文」。这里控制所有成员的记忆总开关。'
  }
  function addFromLibrary(cwd,id,paths){
    const t=here()
@@ -119,8 +127,8 @@ const Room=(()=>{
    if(offline||busy||waiting||!initialized)return toast('请等待当前操作完成。')
    $('rStartButton').disabled=true
    const members=Members.selected()
-   const models=Object.fromEntries(members.map(id=>[id,custom[id]||'']))
-   send('room.create',{members,...Modes.payload(selection?.cwd,null),title:Rich.title(text),memoryEnabled:!selection||$('kbHomeCheck').checked,path:selection?.cwd,standalone:!selection,text,project:$('projectName').value,files:fresh.files,models,template:$('rTemplate').value})
+   const models=Teams.models(selection?.cwd,members)
+   send('room.create',{members,...Teams.payload(selection?.cwd,members),...Modes.payload(selection?.cwd,null),title:Rich.title(text),memoryEnabled:!selection||$('kbHomeCheck').checked,path:selection?.cwd,standalone:!selection,text,project:$('projectName').value,files:fresh.files,models,template:$('rTemplate').value})
  }
  function receive(m){
    if(m.type==='folder'&&linkRequest?.pick){
@@ -208,7 +216,7 @@ const Room=(()=>{
      return true
    }
    if(m.type==='task'){
-     if(m.task.mode==='room')updateHint(m.task.cwd,m.task.newRoomPlan||m.task.inheritance)
+     if(m.task.mode==='room')updateHint(m.task.cwd,m.task.newRoomPlan||m.task.inheritance,m.task.newMemberPlans||m.task.memberPlans)
      if(!running(m.task))for(const who of Members.ids)logs.delete(m.task.id+who)
      if(m.task.mode==='room'&&m.select&&running(m.task)){
        if(pendingSend===m.task.id){Session.clear('room:'+pendingSend);draftsById.delete(pendingSend);pendingSend=null;if($('roomText'))$('roomText').value=''}
@@ -242,7 +250,7 @@ const Room=(()=>{
    const quote=e.quote?'<blockquote>'+esc(names[e.quote.who])+'　'+esc(e.quote.text)+'</blockquote>':''
    const attachments=e.files?.map(f=>'<div class="fileBadge" title="'+esc(f.path)+'">'+icon('files')+esc(f.name)+'</div>').join('')||''
    const who=me?'我':names[e.who]
-   const title=me&&e.target&&e.target!=='both'?'@'+names[e.target]:e.title
+   const title=me&&e.target&&e.target!=='both'?'@'+names[e.target]:e.position?e.position+' · '+e.title:e.title
    const a=(k,label,sym,cls='')=>'<button class="iconButton '+cls+'" data-action="r-'+k+'" data-id="'+esc(e.id)+'" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(sym)+'</button>'
    const archived=['archived','halted','speaking'].includes(t.state)
    const buttons=[
@@ -279,7 +287,7 @@ const Room=(()=>{
    document.body.classList.add('meeting','inRoom')
    $('headline').textContent=t.title;$('headline').title=t.title
    $('tools').innerHTML=badge(t.state)+'<button class="subtle" id="researchOpen" data-action="r-insights" aria-label="研究面板" aria-expanded="false" title="项目概览、记忆和上下文">'+icon('panelRight')+'<span>研究面板</span></button>'+sub('memory','项目记忆 <span id="memoryCount">'+t.memories.length+'</span>','book')+sub('export','导出','export')+'<button class="iconButton" data-action="r-more" aria-label="更多" title="更多">'+icon('more')+'</button>'
-   $('context').innerHTML='<button data-action="r-settings" title="'+esc(t.cwd)+'">'+icon('folder')+'<b>'+esc(t.project)+'</b><span>'+esc(t.template)+' · '+(t.standalone?'独立讨论':'只读讨论')+'</span></button><div id="room-ops">'+Members.tool(t)+(t.standalone?'':sub('library','资料','files'))+sub('compare','观点对比','panel')+sub('modes','<span data-mode-caption>主持人模式</span>','down')+'<b>第 '+t.round+' 轮<span> · '+t.calls.length+' 次调用</span></b></div>'
+   $('context').innerHTML='<button data-action="r-settings" title="'+esc(t.cwd)+'">'+icon('folder')+'<b>'+esc(t.project)+'</b><span>'+esc(t.template)+' · '+(t.standalone?'独立讨论':'只读讨论')+'</span></button><div id="room-ops">'+Members.tool(t)+sub('teams','团队与权限','sliders')+(t.standalone?'':sub('library','资料','files'))+sub('compare','观点对比','panel')+sub('modes','<span data-mode-caption>主持人模式</span>','down')+'<b>第 '+t.round+' 轮<span> · '+t.calls.length+' 次调用</span></b></div>'
    let last
    $('chat').innerHTML=t.entries.map(e=>{
      const label=e.round===1?'首轮独立发言':'第 '+e.round+' 轮'
@@ -349,7 +357,7 @@ const Room=(()=>{
  }
 
  function settings(t){
-   const m=t?.models||custom
+   const m=t?.models||Teams.models(selection?.cwd,Members.ids)
    const meta=t?field('讨论标题',input('roomTitle',t.title))+field('项目显示名称',input('rProject',t.project))+'<p class="pathname">'+esc(t.cwd)+'</p>':''
    const team=Members.selected(t)
    const fields=team.map(id=>field(names[id]+' 模型 ID',Rich.modelPicker(id+'Model',m[id]||'',id))).join('')
@@ -357,7 +365,7 @@ const Room=(()=>{
      const models=Object.fromEntries(team.map(id=>[id,$(id+'Model').value.trim()]))
      Rich.rememberModels(models)
      if(t)call('settings',{models,title:$('roomTitle').value,project:$('rProject').value})
-     else custom={...custom,...models}
+     else Teams.rememberModels(selection?.cwd,models)
    },'保存')
    $('fetchModels').onclick=()=>{
      const b=$('fetchModels');b.dataset.request='models-'+(++modelSerial);b.disabled=true
@@ -377,6 +385,11 @@ const Room=(()=>{
  }
  function action(a,b){
    const key=a.slice(2),id=b.dataset.id,t=here()
+   if(key==='teams'){
+     if($('modal').open)close()
+     if(busy||t&&t.state!=='listening')return toast('请在讨论等待你发言时调整团队。')
+     return Teams.open(t)
+   }
    if(key==='members')return Members.editor(t)
    if(key==='insights')return Research.active()?Research.close():Research.open(t?.cwd||selection?.cwd,t)
    if(key==='modes')return Modes.open(t,t?.cwd||selection?.cwd)
@@ -421,7 +434,7 @@ const Room=(()=>{
      d.quote=e||null;composer(d);$('roomText').focus();return
    }
    if(key==='more'){
-     const items=[sub('members','管理讨论成员','plus'),sub('handover','整理阶段交接','bookmark'),sub('settings','讨论设置','code'),sub('stats','用量统计','history'),sub('favorites','本场收藏','bookmark')]
+     const items=[sub('teams','团队与权限','sliders'),sub('members','管理讨论成员','plus'),sub('handover','整理阶段交接','bookmark'),sub('settings','讨论设置','code'),sub('stats','用量统计','history'),sub('favorites','本场收藏','bookmark')]
      if(!busy&&t.state!=='halted'&&!t.standalone)items.push(sub('handoff','转入任务协作','approve'))
      if(!busy&&t.state!=='halted'&&t.standalone)items.push(sub('link','在项目中继续讨论','folder'))
      if(!busy&&t.state!=='archived')items.push(sub('finish','结束并归档','check'))
@@ -452,12 +465,22 @@ const Room=(()=>{
    if(key==='summary'||key==='verify'){
      const verify=key==='verify'
      const form=verify?field('文献题名、DOI 或完整引用',textArea('verifyText','',2200))+'<label class="r-check"><input type="checkbox" id="verifyRegistry">另向 Crossref 查询最多 3 个公开 DOI</label><p>仅勾选时向 Crossref 提交识别出的 DOI。所选成员会根据输入检索文献。请复查原文链接，登记信息无法证明文中结论。</p>':'<p>整理共识、分歧、证据缺口和待验证问题。不会自动写入项目记忆。</p>'
-     return modal(verify?'文献核实':'阶段总结',form+field('由谁来完成',select('askWhom',Members.selected(t).map(id=>[id,names[id]]),Members.selected(t).includes('codex')?'codex':Members.selected(t)[0])),()=>call(key,{target:$('askWhom').value,registry:verify&&$('verifyRegistry').checked,text:verify?$('verifyText').value:''}),verify?'开始核实':'生成总结')
+     modal(verify?'文献核实':'阶段总结',form+field('由谁来完成',select('askWhom',Members.selected(t).map(id=>[id,names[id]]),Members.selected(t).includes('codex')?'codex':Members.selected(t)[0])),()=>call(key,{target:$('askWhom').value,registry:verify&&$('verifyRegistry').checked,text:verify?$('verifyText').value:''}),verify?'开始核实':'生成总结')
+     if(verify){
+       const limit=()=>{
+         const locked=!Teams.rights(t.cwd,$('askWhom').value,t).web
+         if(locked)$('verifyRegistry').checked=false
+         $('verifyRegistry').disabled=locked
+         $('verifyRegistry').parentElement.title=locked?'该成员未开启网页工具，仅可核对已有资料。':''
+       }
+       $('askWhom').onchange=limit;limit()
+     }
+     return
    }
    if(key==='export')return modal('导出讨论纪要','<p>导出公开发言、标注、收藏和阶段总结。不会附带项目记忆和运行日志。</p><div class="r-menu">'+sub('word','Word 文档（.docx）','files')+sub('md','Markdown（.md）','files')+'</div>')
    if(key==='word'||key==='md'){close();return call('export',{format:key==='word'?'docx':'md'})}
    if(key==='handoff'){close();return call('handoff')}
    if(key==='finish')return modal('结束本次讨论？','<p>归档后可查看、导出或从原消息建立分支。未发送的草稿不会归档。</p>',()=>call('finish'),'结束并归档')
  }
- return {init,visible,updateHint,addFromLibrary,start,leave,receive,action,remember,show,dock,forProject,currentFolder:()=>selection?.cwd}
+ return {init,visible,refresh,updateHint,addFromLibrary,start,leave,receive,action,remember,show,dock,forProject,currentFolder:()=>selection?.cwd}
 })()

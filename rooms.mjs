@@ -1,4 +1,5 @@
 import {Knowledge,memoryPlan} from './knowledge.mjs'
+import {setTeam,teamSnapshot,effectiveAccess,discussionDirectory} from './access.mjs'
 import {agentIds,checkedMembers,discussionOptions} from './modes.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID} from 'node:crypto'
@@ -49,6 +50,7 @@ function orderedTurn(t){
 function restoreRoom(data){
   const t=JSON.parse(data)
   t.members=checkedMembers(t.members)
+  setTeam(t,{})
   return t
 }
 function find(t,id){
@@ -99,8 +101,11 @@ export class Rooms{
     this.db.prepare('INSERT OR REPLACE INTO rooms VALUES (?,?,?)').run(t.id,t.updated,JSON.stringify(t))
   }
   notify(t,select=false){
-    const view=this.knowledge.view(t.cwd,t.memoryEnabled!==false)
+    const view=this.knowledge.inspect(t.cwd,t.memoryEnabled!==false,t.access)
     if(t.memoryEnabled===false)view.newRoomPlan=memoryPlan(view.memories).info
+    // Fresh discussions can have different project defaults from the current room.
+    // Report the existence of enabled private notes even if disabled here.
+    view.newMemberPlans=Object.fromEntries(agentIds.map(id=>[id,{memberCount:view.memories.filter(n=>n.audience===id&&n.enabled).length}]))
     this.host.notify({...t,...view},select)
   }
   save(t,select=false){this.persist(t);this.notify(t,select)}
@@ -111,6 +116,8 @@ export class Rooms{
     requireThat(typeof template==='string' && Object.hasOwn(templateHints,template),'请选择有效的讨论模板。')
     const members=checkedMembers(m.members)
     const selectedModels=models(m.models)
+    const team={}
+    setTeam(team,m)
     const id=roomID()
     let folder=m.path
     if(m.standalone===true){
@@ -118,7 +125,7 @@ export class Rooms{
       mkdirSync(folder,{recursive:true})
     }
     const cwd=this.directory(folder)
-    return {id,mode:'room',cwd,goal,standalone:m.standalone===true,project:clean(m.project,100)||(m.standalone?'独立讨论':path.basename(cwd)),
+    return {id,mode:'room',...team,cwd,goal,standalone:m.standalone===true,project:clean(m.project,100)||(m.standalone?'独立讨论':path.basename(cwd)),
       template,title:clean(m.title,100)||goal.replace(/\s+/g,' ').slice(0,54),rev:0,round:1,turn:0,entries:[],calls:[],
       state:'listening',members,models:selectedModels,memoryEnabled:m.memoryEnabled!==false,created:Date.now()}
   }
@@ -144,6 +151,7 @@ export class Rooms{
       return this.save(t)
     }
     if(m.type==='room.settings'){
+      setTeam(t,m)
       if(typeof m.memoryEnabled==='boolean')t.memoryEnabled=m.memoryEnabled
       if(Object.hasOwn(m,'members')){
         const members=checkedMembers(m.members)
@@ -172,7 +180,8 @@ export class Rooms{
       requireThat(t.standalone&&m.confirmed===true,'仅在明确确认后才能将独立讨论引入项目。')
       requireThat(this.directory(m.path)===m.path&&m.path!==t.cwd,'请重新选择目标项目。')
       const linked=this.newRoom({path:m.path,text:t.goal,template:t.template,title:('接续 · '+t.title).slice(0,100),
-        members:t.members,models:t.models})
+        members:t.members,models:t.models,access:t.access,positions:t.positions,memoryEnabled:t.memoryEnabled})
+      Object.assign(linked,discussionOptions(t))
       linked.entries=t.entries.filter(e=>sayable(e)).map(({files,...e})=>e)
       linked.parent=t.id
       linked.round=t.round
@@ -227,7 +236,8 @@ export class Rooms{
       if(verify)requireThat(input,'请填写文献题名、DOI 或完整引用。')
       const target=targetOf(t,m,'',t.members.includes('codex')?'codex':t.members[0])
       requireThat(target!=='both','请选择一位成员。')
-      const src=entry(t,'me','user',verify?'文献核实':'阶段总结',verify?'请核实文献及 DOI\n'+input:'请整理阶段共识、分歧、证据和待验证问题。',{target,members:[...t.members]})
+      requireThat(!verify||m.registry!==true||t.access[target].web,'该成员已关闭网页工具，无法附加公开题录查询。请取消勾选或选择其他成员。')
+      const src=entry(t,'me','user',verify?'文献核实':'阶段总结',verify?'请核实文献及 DOI\n'+input:'请整理阶段共识、分歧、证据和待验证问题。',{target,...teamSnapshot(t)})
       t.job={type:verify?'verify':'summary',input,pending:[target],source:src.id,registry:verify&&m.registry===true}
     }else{
       requireThat(create||m.type==='room.next','无法执行该讨论操作。')
@@ -238,15 +248,17 @@ export class Rooms{
       if(target==='both')t.turn++
       const q=m.quote?find(t,m.quote):null
       const quote=q?{id:q.id,who:q.who,text:q.text.slice(0,860)}:undefined
+      const pending=target==='both'?orderedTurn(t):[target]
+      requireThat(!m.files?.length||pending.some(id=>t.access[id].project),'本轮接收人均已关闭项目资料。请先移除附件或修改权限。')
       const files=prepareMaterials(t.cwd,m.files||[])
       if(create){
-        const plan=this.knowledge.view(t.cwd,t.memoryEnabled).inheritance
+        const {inheritance:plan,memberPlans}=this.knowledge.inspect(t.cwd,t.memoryEnabled,t.access)
+        t.openingPlans=Object.fromEntries(pending.map(id=>[id,{ids:memberPlans[id].ids,skipped:memberPlans[id].enabled?memberPlans[id].skipped:0}]))
         t.openingMemoryIds=plan.ids
         t.openingExcluded=plan.enabled?plan.skipped:0
       }
       Object.assign(t,discussionOptions(m,t))
-      const src=entry(t,'me','user',create?'核心议题':'主持人发言',text,{quote,files,target,members:[...t.members],discussionMode:t.discussionMode,roles:t.roles})
-      const pending=target==='both'?orderedTurn(t):[target]
+      const src=entry(t,'me','user',create?'核心议题':'主持人发言',text,{quote,files,target,...teamSnapshot(t)})
       t.job={type:'discuss',source:src.id,independent:create,cutoff:create?t.entries.length:null,pending}
     }
     return this.run(t)
@@ -266,7 +278,7 @@ export class Rooms{
     const errors=[]
     try{
       this.save(t,true)
-      if(job.registry&&source.registry===undefined){
+      if(job.registry&&source.registry===undefined&&effectiveAccess(t,source,pending[0]).web){
         const lookup=host.api.lookupDOIs||(await import('./references.mjs')).lookupDOIs
         source.registry=await lookup(job.input,signal)
         signal.throwIfAborted()
@@ -274,14 +286,21 @@ export class Rooms{
       }
       const speak=async who=>{
         signal.throwIfAborted()
+        const access=effectiveAccess(t,source,who)
+        const opening=t.openingPlans?.[who]
+        const allowed=job.independent?(opening?.ids??t.openingMemoryIds??[]):null
+        const skipped=job.independent&&job.type==='discuss'?(opening?.skipped??t.openingExcluded??0):0
+        const memory=this.knowledge.forMember(t.cwd,who,t.memoryEnabled!==false,access,allowed,skipped)
         const audit={}
-        const prompt=promptFor(t,who,this.memories(t),audit)
+        const prompt=promptFor(t,who,memory,audit,access)
         const call={id:uid(),who,round:source.round,at:Date.now(),status:'active',model:t.models[who]??'',context:audit}
         t.calls.push(call)
         this.save(t)
+        let working
         try{
-          const raw=await host.api.runAgent({agent:who,phase:'round',cwd:t.cwd,model:call.model,prompt,signal,
-            images:who==='codex'?currentImages(t.cwd,source.files):[],
+          working=discussionDirectory(t.cwd,access)
+          const raw=await host.api.runAgent({agent:who,phase:'round',cwd:working.cwd,access,model:call.model,prompt,signal,
+            images:access.project&&who==='codex'?currentImages(t.cwd,source.files):[],
             onEvent:ev=>{
               if(signal.aborted||call.status!=='active')return
               if(ev.kind==='usage'){call.usage=ev.usage;return}
@@ -293,7 +312,7 @@ export class Rooms{
           requireThat(typeof raw==='string'&&raw.trim(),'客户端未返回完整的公开回答。')
           const title={summary:'阶段总结',verify:'文献核实',redo:'重新回答',discuss:job.independent?'独立观点':'讨论意见'}[job.type]
           entry(t,who,job.type==='summary'?'summary':'answer',title,redact(raw).trim(),{
-            source:job.source,requestType:job.type==='redo'?'discuss':job.type,input:job.input,
+            source:job.source,requestType:job.type==='redo'?'discuss':job.type,input:job.input,position:audit.position,
             round:source.round,turn:source.turn??t.turn,independent:job.independent,replaces:job.replace})
           call.status='complete'
           job.pending=job.pending.filter(a=>a!==who)
@@ -301,6 +320,7 @@ export class Rooms{
           call.status=signal.aborted?'stopped':'failed'
           if(!signal.aborted)errors.push(people[who]+' · '+redact(err.message))
         }finally{
+          working?.close()
           call.end=Date.now()
           this.save(t)
         }

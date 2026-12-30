@@ -1,7 +1,23 @@
 'use strict'
 const Research=(()=>{
  const categories=['研究目标','导师要求','数据资料','研究进度','已确认决策','研究发现','失败记录','待验证假设','学术争议','文献线索','阶段交接','其他']
- let box=null,seq=0,tab='overview',filter='',filterCategory='',repo=null
+ let box=null,seq=0,tab='overview',filter='',filterCategory='',repo=null,scopeFilter='',member=''
+ const shared=n=>n.audience===undefined||n.audience==='shared'
+ const audienceLabel=id=>id==='shared'?'项目共享':names[id]+' 专属'
+ const audienceOptions=(value='',all=false)=>(all?'<option value="">全部范围</option>':'')+['shared',...Members.ids].map(id=>'<option value="'+id+'" '+(id===value?'selected':'')+'>'+esc(audienceLabel(id))+'</option>').join('')
+ const projectAccess=cwd=>Object.fromEntries(Members.ids.map(id=>[id,Teams.rights(cwd,id)]))
+ const recipients=()=>room()?Members.selected(room()):same(Room.currentFolder(),box.cwd)?Members.selected():Members.ids
+ const labelOf=id=>names[id]||'未选择'
+ function planFor(w){return box.memberPlans?.[w]||info()}
+ function permissionsText(a){
+   if(!a)return ''
+   const grants=[['project','项目资料'],['web','网页工具'],['history','历史发言'],['sharedMemory','共享记忆'],['memberMemory','专属记忆']]
+   return '<div class="kb-rights">'+grants.map(([k,l])=>'<span class="'+(a[k]?'yes':'no')+'">'+l+' · '+(a[k]?'开':'关')+'</span>').join('')+'</div>'
+ }
+ function nextCounts(){
+   if(!info().enabled)return '此讨论已关闭项目记忆'
+   return recipients().map(w=>labelOf(w)+' '+planFor(w).ids.length+' 条').join(' · ')
+ }
  const same=(a,b)=>!!a&&!!b&&Projects.keyOf(a)===Projects.keyOf(b)
  const active=()=>!$('researchPanel').hidden
  const row=(k,label,ico='',id='',cls='')=>'<button class="'+cls+'" data-kb="'+k+'" data-id="'+esc(id)+'">'+(ico?icon(ico):'')+esc(label)+'</button>'
@@ -21,10 +37,10 @@ const Research=(()=>{
    return '下轮带入 '+p.ids.length+' 条'+(p.skipped?' · 超出长度 '+p.skipped+' 条':'')+(p.total>p.available?' · 停用 '+(p.total-p.available)+' 条':'')
  }
  function note(n,actions=true){
-   const selected=info().ids.includes(n.id)
+   const selected=recipients().some(id=>planFor(id).ids.includes(n.id))
    return '<div class="kb-note"><div class="kb-meta">'+noteLabel(n)+(n.pinned?icon('pin'):'')+
      '<small>'+when(n.created)+(actions?' · '+(!n.enabled?'已停用':selected?'将带入':'未带入'):'')+'</small></div>'+
-     '<p>'+esc(n.text)+'</p>'+source(n)+(actions?'<div class="kb-ops">'+row('edit','编辑','pen',n.id)+row('toggle',n.enabled?'停用':'启用','',n.id)+row('remove','移除','',n.id)+'</div>':'')+'</div>'
+     '<div class="kb-owner '+(shared(n)?'':'personal')+'">'+(shared(n)?icon('book'):ava(n.audience))+esc(audienceLabel(n.audience||'shared'))+'</div><p>'+esc(n.text)+'</p>'+source(n)+(actions?'<div class="kb-ops">'+row('edit','编辑','pen',n.id)+row('toggle',n.enabled?'停用':'启用','',n.id)+row('remove','移除','',n.id)+'</div>':'')+'</div>'
  }
  function close(){
    seq++;box=null;repo=null
@@ -44,20 +60,20 @@ const Research=(()=>{
    if(!cwd)return toast('请先关联项目文件夹。')
    Modes.cancel()
    const ticket=++seq
-   filter='';filterCategory='';repo=null;tab=view
+   filter='';filterCategory='';scopeFilter='';member='';repo=null;tab=view
    const linked=t?.mode==='room'?t:null
-   box={cwd,id:linked?.id,standalone:!!linked?.standalone,memories:linked?.memories||[],inheritance:linked?.inheritance,loading:!linked}
+   box={cwd,memberPlans:linked?.memberPlans,access:linked?.access||projectAccess(cwd),id:linked?.id,standalone:!!linked?.standalone,memories:linked?.memories||[],inheritance:linked?.inheritance,loading:!linked}
    $('researchPanel').hidden=false
    $('researchOpen')?.setAttribute('aria-expanded','true')
    document.body.classList.add('with-research')
    chrome();render()
-   if(!linked)send('research.view',{path:cwd,request:'kb-'+ticket})
+   if(!linked)send('research.view',{path:cwd,access:box.access,request:'kb-'+ticket})
    if(!box.standalone)send('research.git',{path:cwd,request:'kb-git-'+ticket})
  }
  function sync(t){
    if(!active())return
    if(t.id!==box.id)return close()
-   box.memories=t.memories||[];box.inheritance=t.inheritance
+   box.memories=t.memories||[];box.inheritance=t.inheritance;box.memberPlans=t.memberPlans;box.access=t.access
    $('researchOpen')?.setAttribute('aria-expanded','true')
    render()
  }
@@ -71,15 +87,15 @@ const Research=(()=>{
      box.loading=false
      if(m.type==='error')box.error=m.message
      else if(same(box.cwd,m.cwd)){
-       box.error=null;box.memories=m.memories;box.inheritance=m.inheritance
-       Room.updateHint(m.cwd,m.inheritance)
+       box.error=null;box.memories=m.memories;box.inheritance=m.inheritance;box.memberPlans=m.memberPlans;box.access=m.access
+       Room.updateHint(m.cwd,m.inheritance,m.memberPlans)
      }
      render()
    }
    return true
  }
  function list(){
-   const shown=box.memories.filter(n=>(!filterCategory||filterCategory===n.category)&&(!filter||[n.category,n.text,n.reference,n.source?.title].some(s=>s?.toLowerCase().includes(filter.toLowerCase()))))
+   const shown=box.memories.filter(n=>(!scopeFilter||(n.audience||'shared')===scopeFilter)&&(!filterCategory||filterCategory===n.category)&&(!filter||[n.category,n.text,n.reference,n.source?.title].some(s=>s?.toLowerCase().includes(filter.toLowerCase()))))
    $('kbList').innerHTML=shown.length?shown.map(n=>note(n)).join(''):empty(box.memories.length?'没有匹配的记忆。':'还没有记忆。可以手动新增，或点一条发言下的「记住」。')
  }
  function gitBody(){
@@ -105,16 +121,20 @@ const Research=(()=>{
      (marked.length?section('本场摘录',marked.map(e=>row('jump',(e.tag||e.title)+' · '+e.text.slice(0,56),'bookmark',e.id,'kb-recent')).join('')):'')+
      (linked?section('Git 状态','<div id="kbGit">'+gitBody()+'</div>',row('refresh','刷新','redo')):'')+
      section('最近记录',recent||empty('还没有讨论或任务。'))+
-     '<p class="kb-explain">'+esc(planText(p))+'。这里只统计同一实际目录的内容。</p>'
+     '<p class="kb-explain">'+esc(nextCounts())+'。这里只统计同一实际目录的内容。</p>'
  }
  function contextBody(){
-   const t=room(),p=info()
+   const t=room(),team=recipients()
+   if(!team.includes(member))member=team[0]
+   const p=planFor(member),rights=box.access?.[member]||Teams.rights(box.cwd,member,t)
    const record=t?.calls?.filter(c=>c.context).toReversed()||[]
+   const at=record.findIndex(c=>c.who===member)
+   const top='<label class="kb-viewer">下轮预览<select id="kbMember" aria-label="预览成员">'+team.map(id=>'<option value="'+id+'" '+(member===id?'selected':'')+'>'+esc(labelOf(id))+'</option>').join('')+'</select></label>'+permissionsText(rights)
    const selected=p.ids.map(id=>box.memories.find(n=>n.id===id)).filter(Boolean)
-   const $calls=record.map((c,i)=>'<option value="'+i+'">第 '+c.round+' 轮 · '+names[c.who]+' · '+time(c.at)+'</option>').join('')
-   return '<div class="kb-budget"><b>'+esc(planText(p))+'</b><span>'+p.chars+' / '+p.limit+' 字符</span><progress max="'+p.limit+'" value="'+p.chars+'"></progress></div>'+
+   const $calls=(at===-1?'<option value="-1">该成员还没有调用记录</option>':'')+record.map((c,i)=>'<option value="'+i+'" '+(i===at?'selected':'')+'>第 '+c.round+' 轮 · '+names[c.who]+' · '+time(c.at)+'</option>').join('')
+   return top+'<div class="kb-budget"><b>'+esc(planText(p))+'</b><span>'+p.chars+' / '+p.limit+' 字符</span><progress max="'+p.limit+'" value="'+p.chars+'"></progress></div>'+
      (t?'<label class="r-check kb-check"><input id="kbInherit" type="checkbox" '+(p.enabled?'checked':'')+(busy?' disabled':'')+'>后续发言继承已启用的项目记忆</label>':'')+
-     '<p class="kb-explain">按置顶、最近保存的顺序整条选取。跨讨论只带入已确认记忆，不复制其他聊天。当前问题、已选资料和本场近期发言另行提供。</p>'+
+     '<p class="kb-explain">共享 '+(p.sharedCount??p.ids.length)+' 条，成员专属 '+(p.memberCount||0)+' 条。按置顶和保存时间整条选取。核心议题、本次消息和你主动引用的内容仍会发送。</p>'+
      section('项目记忆预览',selected.map(n=>note(n,false)).join('')||empty('没有将带入的记忆。'),row('notes','管理'))+
      (record.length?section('实际调用记录','<select id="kbCalls" aria-label="选择一次调用">'+$calls+'</select><div id="kbAudit"></div>'):empty(t?'旧版发言没有保存上下文清单。下一次调用后可查看。':'发言后可以按成员查看实际发送的记忆清单。'))
  }
@@ -122,17 +142,17 @@ const Research=(()=>{
    const t=room()
    if(!$('kbCalls')||!t)return
    const call=t.calls.filter(c=>c.context).toReversed()[Number($('kbCalls').value)],c=call?.context
-   if(!c)return
+   if(!c){$('kbAudit').textContent='';return}
    const original=t.entries.find(e=>e.id===c.source)
    const parts=c.memory.ids.map(id=>box.memories.find(n=>n.id===id))
    const entries=c.history.map(r=>{
      const e=t.entries.find(x=>x.id===r.id)
      return e?row('jump','第 '+e.round+' 轮 · '+names[e.who]+(r.partial?' · 节选':'')+' · '+e.text.slice(0,26),'chat',e.id,'kb-recent'):''
    })
-   $('kbAudit').innerHTML='<p class="kb-explain">'+esc(c.independent?'首轮互盲 · ':'')+c.memory.ids.length+' 条记忆 · '+c.history.length+' 条历史发言 · '+c.attachmentCount+' 份附件'+
+   $('kbAudit').innerHTML=(c.position||c.role?'<p class="kb-explain"><b>'+esc(c.position||names[call.who])+'</b> '+esc(c.role)+'</p>':'')+permissionsText(c.access)+'<p class="kb-explain">'+esc(c.independent?'首轮互盲 · ':'')+c.memory.ids.length+' 条记忆 · '+c.history.length+' 条历史发言 · '+c.attachmentCount+' 份附件'+
      (c.omitted?' · 另有 '+c.omitted+' 条较早内容未带入':'')+'。清单记录构造请求的内容，不代表模型已核实资料。</p>'+
      (original?row('jump','本次问题 · '+original.text.slice(0,42),'chat',original.id,'kb-recent'):'')+
-     (original?.files||[]).map(f=>'<p class="kb-ref">'+esc(f.name)+' · '+(f.excerpt?'附有摘录':'文件引用')+'</p>').join('')+
+     (original?.files||[]).slice(0,c.attachmentCount).map(f=>'<p class="kb-ref">'+esc(f.name)+' · '+(f.excerpt?'附有摘录':'文件引用')+'</p>').join('')+
      parts.map(n=>n?note(n,false):empty('此条记忆已更新或移除。')).join('')+entries.join('')
  }
  function render(){
@@ -143,16 +163,18 @@ const Research=(()=>{
    $('kbFooter').innerHTML=''
    if(box.loading||box.error){body.innerHTML=empty(esc(box.error||'正在加载…'))+(box.error?row('refresh','刷新','redo'):'');return}
    if(tab==='notes'){
-     body.innerHTML='<div class="kb-filter"><input id="kbQuery" class="r-input" type="search" aria-label="搜索记忆" placeholder="搜索记忆" value="'+esc(filter)+'">'+picker('kbFilter',true,filterCategory)+'</div><p class="kb-explain">'+esc(planText(info()))+'。确认保存不会改变原文件。</p><div id="kbList"></div>'
+     body.innerHTML='<select id="kbScope" aria-label="按接收范围筛选">'+audienceOptions(scopeFilter,true)+'</select><div class="kb-filter"><input id="kbQuery" class="r-input" type="search" aria-label="搜索记忆" placeholder="搜索记忆" value="'+esc(filter)+'">'+picker('kbFilter',true,filterCategory)+'</div><p class="kb-explain">'+esc(nextCounts())+'。下方可管理本项目全部共享及专属条目。</p><div id="kbList"></div>'
+     $('kbScope').onchange=e=>{scopeFilter=e.target.value;list()}
      $('kbQuery').oninput=e=>{filter=e.target.value.trim();list()}
      $('kbFilter').onchange=e=>{filterCategory=e.target.value;list()}
      list()
    }else if(tab==='context'){
      body.innerHTML=contextBody()
+     $('kbMember').onchange=e=>{member=e.target.value;render()}
      if($('kbCalls')){$('kbCalls').onchange=audit;audit()}
      if($('kbInherit'))$('kbInherit').onchange=e=>send('room.settings',{id:t.id,rev:t.rev,memoryEnabled:e.target.checked})
    }else body.innerHTML=overview()
-   $('kbFooter').innerHTML=(t?row('handover','阶段交接','bookmark'):'')+row('export','导出','export')+row('add','新增记忆','plus','','primary')
+   $('kbFooter').innerHTML=(t?row('handover','阶段交接','bookmark'):'')+row('export','导出共享','export')+row('add','新增记忆','plus','','primary')
    body.scrollTop=scroll
  }
  function write(target,data){
@@ -163,7 +185,7 @@ const Research=(()=>{
    }else{
      if(!active()||!same(box.cwd,target.cwd))return toast('当前项目已变化，请重新核对。')
      box.loading=true;render()
-     send('research.write',{path:target.cwd,request:'kb-'+seq,...data,confirmed:true})
+     send('research.write',{path:target.cwd,access:box.access,request:'kb-'+seq,...data,confirmed:true})
    }
  }
  function edit(t,n=null,e=null,handover=false){
@@ -176,16 +198,18 @@ const Research=(()=>{
    const subtitle=origin?' · 第 '+origin.round+' 轮 '+names[origin.who]:''
    const title=handover?'确认阶段交接':n?'编辑记忆':e?'从发言保存':'项目记忆'
    const header='<p class="kb-explain" title="'+esc(target.cwd)+'">'+esc(caption+subtitle)+'</p>'
-   const body=header+'<div class="kb-edit">'+picker('kbCategory',false,choice)+
+   const audience=n?.audience||(Members.ids.includes(scopeFilter)&&!e&&!handover&&active()&&tab==='notes'&&same(box.cwd,target.cwd)?scopeFilter:'shared')
+   const body=header+'<label class="r-field kb-scope-field">接收范围<select id="kbAudience" '+(n?'disabled':'')+'>'+audienceOptions(audience)+'</select></label>'+
+    '<div class="kb-edit">'+picker('kbCategory',false,choice)+
     '<label><input id="kbPinned" type="checkbox" '+(n?.pinned||handover?'checked':'')+'>置顶</label><label><input id="kbEnabled" type="checkbox" '+(n?.enabled===false?'':'checked')+'>启用继承</label></div>'+
     '<label class="r-field">核对后保存的内容<textarea class="r-input" rows="5" maxlength="1200" id="memoryText" placeholder="写下研究目标、适用条件或待验证的问题…">'+esc(memo)+'</textarea></label>'+
     '<label class="r-field">依据或来源（选填）<input class="r-input" maxlength="240" id="kbReference" placeholder="如表名、页码、提交号、会议日期" value="'+esc(n?.reference||'')+'"></label>'+
-    '<p class="kb-explain">'+(e?.text?.length>1200?'长发言只取前 1,200 字，请核对。':'')+'启用后，同目录讨论可将这条记忆发送给所选成员。确认的是记录内容，假设不会因此视作结论。</p>'+
+    '<p class="kb-explain">'+(e?.text?.length>1200?'长发言只取前 1,200 字，请核对。':'')+'共享记忆可用于同目录的讨论和已勾选的任务。专属记忆只直接提供给指定成员，公开回答仍可能提及内容，请勿存入秘密或凭据。保存后不能通过编辑改变接收范围。</p>'+
     (!n&&!e&&!handover&&t?'<div class="kb-access">'+row('manage','管理已有记忆（'+t.memories.length+'）','book')+row('trace','上下文清单','layers')+'</div>':'')
    modal(title,body,()=>{
      const text=$('memoryText').value.trim()
      if(!text)return toast('没有新增内容。')
-     write(target,{edit:n?.id,sourceEntry:e?.id,category:$('kbCategory').value,text,pinned:$('kbPinned').checked,enabled:$('kbEnabled').checked,reference:$('kbReference').value.trim()})
+     write(target,{audience:$('kbAudience').value,edit:n?.id,sourceEntry:e?.id,category:$('kbCategory').value,text,pinned:$('kbPinned').checked,enabled:$('kbEnabled').checked,reference:$('kbReference').value.trim()})
    },'确认写入')
    $('memoryText').focus()
  }
@@ -271,8 +295,9 @@ const Research=(()=>{
      return modal('移除记忆？','<p>'+esc(n.text)+'</p><p>后续不再带入。已发送的内容和已有发言不会被撤回。</p>',()=>write(target,{remove:n.id}),'确认移除')
    }
    if(k==='export'){
-     if(!box.memories.length)return toast('当前还没有项目记忆。')
-     const md=box.memories.map(x=>'## '+x.category+' · '+(x.enabled?'已启用':'已停用')+(x.pinned?' · 置顶':'')+'\n\n'+x.text+(x.reference?'\n\n依据 · '+x.reference:'')+(x.source?'\n\n来源 · '+x.source.title+' 第 '+x.source.round+' 轮':'')).join('\n\n')
+     const publicNotes=box.memories.filter(shared)
+     if(!publicNotes.length)return toast('没有可导出的共享记忆。成员专属记忆不会导出。')
+     const md=publicNotes.map(x=>'## '+x.category+' · '+(x.enabled?'已启用':'已停用')+(x.pinned?' · 置顶':'')+'\n\n'+x.text+(x.reference?'\n\n依据 · '+x.reference:'')+(x.source?'\n\n来源 · '+x.source.title+' 第 '+x.source.round+' 轮':'')).join('\n\n')
      return send('export',{text:'# 项目记忆 · '+(box.standalone?'独立讨论':lastPart(box.cwd))+'\n\n'+md+'\n'})
    }
  })

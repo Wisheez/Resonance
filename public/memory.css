@@ -1,0 +1,46 @@
+/* Scope is visible on each memory. The selector is never hidden behind hover. */
+.roster-bar {display:flex;justify-content:center;gap:8px;align-items:center;flex-wrap:wrap;margin:0 auto 24px}
+.roster-bar #roomMembers {margin:0}
+#draftTeams {border:1px solid var(--edge);color:var(--sub);font-size:13px;border-radius:20px;min-height:36px;padding:6px 13px;gap:6px}
+#draftTeams .ic {height:15px;width:15px}
+#draftTeams:hover {color:var(--ink)}
+#room-ops [data-action=r-teams] {color:var(--text)}
+.kb-owner,.kb-viewer,.kb-rights {display:flex;align-items:center;gap:6px}
+.kb-owner {font-size:11.5px;margin-top:8px;color:var(--muted)}
+.kb-owner .ava,.kb-owner .ic {width:14px;height:14px}
+.kb-owner.personal {color:var(--sub);font-weight:550}
+.kb-note:has(.personal) {border-left:3px solid var(--accent)}
+#kbScope {width:100%;margin-bottom:8px;font-size:13px}
+.kb-viewer {font-weight:550;justify-content:space-between;margin:0 0 9px}
+.kb-viewer select {font-size:13px;font-weight:500;max-width:69%;padding:6px 8px}
+.kb-rights {flex-wrap:wrap;margin:8px 0 13px;font-size:11.5px;gap:5px}
+.kb-rights span {background:var(--hover);color:var(--sub);padding:3px 7px;border-radius:6px}
+.kb-rights .no {color:var(--amber);background:var(--amber-bg)}
+.kb-rights .yes {color:var(--green);background:var(--green-bg)}
+.kb-scope-field select:disabled {cursor:default;opacity:.8}
+#kbFooter button {padding:7px;gap:4px}
+#kbFooter button[data-kb=export] .ic {display:none}
+#kbFooter {padding-inline:10px}
+#kbBody h3 {line-height:1.5}
+#kbBody .kb-budget span {font-variant-numeric:tabular-nums}
+#room-ops [data-action=r-teams] .ic {width:15px;height:15px}
+#room-ops [data-action=r-teams] {white-space:nowrap}
+@media(max-width:1190px),(min-width:1220px) and (max-width:1450px){
+ #room-ops button {padding-inline:5px}
+ #room-ops {gap:2px}
+ #room-ops [data-action=r-teams] .ic {display:none}
+}
+@media(max-width:970px),(min-width:1220px) and (max-width:1380px){
+ .inRoom #context button[data-action=r-settings] span {display:none}
+ .inRoom #context button[data-action=r-settings] b {max-width:none}
+ #room-ops b span {display:none}
+ .roster-bar {gap:5px}
+ .roster-bar #roomMembers {gap:5px}
+ #roomMembers button,#draftTeams {font-size:12px;padding:5px 9px}
+ .roster-pill {gap:8px}
+}
+@media(max-height:750px){
+ .roster-bar {margin-bottom:13px}
+ #draftTeams {min-height:32px;padding-block:5px}
+ #teamEditor .client-top label {min-height:46px}
+}

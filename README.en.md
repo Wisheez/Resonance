@@ -4,7 +4,7 @@ A Windows desktop workspace where you chair a discussion with any combination of
 
 [Download for Windows x64](https://github.com/Wisheez/Resonance/releases/latest) · [中文](README.md) · [Development](CONTRIBUTING.md) · [MIT](LICENSE)
 
-![Three independent answers using synthetic data](docs/team.png)
+![Role and permission settings with synthetic data](docs/permissions.png)
 
 ## First launch
 
@@ -20,6 +20,16 @@ Only confirmed and enabled memories in the same project directory are selected f
 All seven non-empty combinations of the three supported clients work in discussion mode. Change members between rounds. Older rooms keep their original participants. A mention targets a single turn. Future participants may still see previous public messages and selected materials. For tasks that write files, Codex remains the sole executor after approval. Choose Claude Code or Antigravity to propose and review.
 
 Claude Code requires a current, signed Windows native executable with restricted-mode support. Recent npm installations that ship that binary are detected. Use the unmodified official client and its own authentication flow. See [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance).
+
+## Teams and access in 4.1
+
+Use **团队与权限** to set a role title, responsibilities, model and access for each participant. Save and load named presets on this computer. Presets contain the roster and order, models, mode, roles and access switches. They do not copy project files, memory records, transcripts or automatic round counts. Review the changes before applying. A room edit affects that room only.
+
+Memory entries can be shared with the project or addressed to one client in the same folder. The host can see all records. Each client has its own selection budget. Member notes are excluded from task context and the shared memory export. Public answers may reflect the underlying notes, so do not store secrets.
+
+The five independent switches cover project files and attachments, web tools, prior messages, shared memory and individual memory. Without project access the client starts in a separate empty directory. With history off the initial question, current message and deliberate quotation remain visible. The web switch is not network isolation. Antigravity can report a cloud search after it has already started. Review [security boundaries](SECURITY.md).
+
+![Per-member context preview](docs/memory-preview.png)
 
 ## Updates
 

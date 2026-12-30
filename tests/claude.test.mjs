@@ -229,3 +229,124 @@ test('catalog does not query models of unselected clients',async t=>{
   await catalog()
   assert.equal(mock.checks.length,2)
 })
+
+// Exercise all tool policies using the same inert process mocks as above.
+const roles=['codex','agy','claude']
+const finished={
+  codex:[{type:'item.completed',item:{type:'agent_message',text:'完成。'}},{type:'turn.completed'}],
+  agy:[{result:{status:'SUCCESS',response:'完成。'}}],
+  claude:[success],
+}
+function accessFixture(t){
+  const c=fixture(t)
+  for(const a of roles)c.put(a+(windows?'.exe':''))
+  const blank=path.join(c.root,'empty')
+  fs.mkdirSync(blank)
+  process.env.PWD='HIDDEN'
+  process.env.GIT_WORK_TREE='HIDDEN'
+  return {...c,blank}
+}
+test('each client receives an independent read-only policy for all four project/web combinations',async t=>{
+  const {root,blank,mock,launch,ready}=accessFixture(t)
+  for(const agent of roles)for(const project of [false,true])for(const web of [false,true]){
+    const cwd=project?root:blank
+    const p=launch({agent,cwd,access:{project,web}})
+    await ready()
+    const call=mock.calls.at(-1)
+    const args=call.args
+    const value=flag=>args[args.indexOf(flag)+1]
+    assert.equal(call.options.cwd,cwd)
+    assert.equal(call.options.shell,false)
+    if(!project)for(const key of ['PWD','GIT_WORK_TREE','NODE_OPTIONS','BUN_OPTIONS'])assert.equal(call.options.env[key],undefined)
+    assert.doesNotMatch(args.join(' '),/--add-dir|bypassPermissions|dangerously|workspace-write|accept-edits/)
+    if(agent==='codex'){
+      assert.equal(value('--sandbox'),'read-only')
+      assert.equal(value('--web-search'),web?'live':'disabled')
+      assert.equal(args.includes('--image'),false)
+      assert.equal(args.includes('--ignore-user-config'),!project)
+      assert.equal(args.includes('project_doc_max_bytes=0'),!project)
+      const disabled=args.filter((_,i)=>args[i-1]==='--disable')
+      for(const flag of ['apps','browser_use','computer_use','plugins','hooks','multi_agent_v2'])assert.ok(disabled.includes(flag))
+      for(const flag of ['shell_tool','shell_snapshot','code_mode','view_image','code_mode_host'])
+        assert.equal(disabled.includes(flag),!project)
+      for(const arg of ['--no-read-memories','--ephemeral','--no-subagents','mcp_servers={}'])assert.ok(args.includes(arg))
+    }
+    if(agent==='agy'){
+      const settings=JSON.parse(value('--settings')),deny=settings.permissions.deny
+      assert.ok(args.includes('--no-server')&&args.includes('--sandbox')&&args.includes('--disable-slash-commands'))
+      assert.equal(settings.allowNonWorkspaceAccess,false)
+      assert.equal(settings.toolPermission,!project&&!web?'strict':'request-review')
+      for(const denyRule of ['command(*)','mcp(*)','write_file(*)'])assert.ok(deny.includes(denyRule))
+      assert.equal(deny.includes('read_file(*)'),!project)
+      assert.equal(deny.includes('read_url(*)'),!web)
+      for(const op of ['execute_url(*)','download_url(*)'])assert.equal(deny.includes(op),!project||!web)
+    }
+    if(agent==='claude'){
+      assert.equal(value('--tools'),project?'Read,Glob,Grep':'')
+      assert.ok(args.includes('--restricted')&&args.includes('--safe-mode')&&args.includes('--strict-mcp-config'))
+      const denied=value('--disallowedTools').split(',')
+      for(const name of ['Read','Glob','Grep'])assert.equal(denied.includes(name),!project)
+      for(const name of ['Bash','PowerShell','WebSearch','WebFetch','Edit','Write','mcp__*'])assert.ok(denied.includes(name))
+    }
+    call.finish(finished[agent])
+    assert.equal(await p,'完成。')
+  }
+  assert.equal(mock.calls.length,12)
+})
+test('incomplete permissions, nonempty workspaces, links and attachments fail before starting a restricted client',async t=>{
+  const {blank,root,mock,launch}=accessFixture(t)
+  const link=path.join(root,'alias')
+  fs.symlinkSync(blank,link,windows?'junction':'dir')
+  for(const agent of roles){
+    const access={project:false,web:false}
+    for(const bad of [null,{},true,[],{project:false},{project:'false',web:true},{web:1,project:true}])
+      await assert.rejects(launch({agent,access:bad,cwd:blank}),/权限格式/)
+    await assert.rejects(launch({agent,access,cwd:root}),/空目录/)
+    await assert.rejects(launch({agent,access,cwd:link}),/空目录/)
+    await assert.rejects(launch({agent,access,cwd:blank,images:['hidden.png']}),/附件/)
+  }
+  assert.equal(mock.calls.length+mock.checks.length,0)
+})
+test('a reported tool outside the configured access aborts without previews, usage or read evidence',async t=>{
+  const {blank,root,mock,launch,ready}=accessFixture(t)
+  const events=[]
+  const cases=[
+    ['codex',false,true,{type:'item.started',item:{type:'command_execution',command:'HIDDEN'}}],
+    ['codex',true,false,{type:'item.completed',item:{type:'web_search',query:'HIDDEN'}}],
+    ['codex',false,false,{type:'item.updated',item:{type:'mcp_tool_call',server:'HIDDEN'}}],
+    ['agy',true,false,{step_update:{step_type:'tool',tool_name:'SearchWeb',state:'ACTIVE'}}],
+    ['agy',false,true,{step_update:{step_type:'tool',tool_name:'read_file',state:'DONE'}}],
+    ['agy',false,false,{step_update:{step_type:'tool',tool_name:'unknown_extension',state:'ACTIVE'}}],
+    ['claude',false,true,message('assistant',tool('Read','one',{file_path:'HIDDEN'}))],
+    ['claude',true,true,message('assistant',tool('WebSearch','two',{query:'HIDDEN'}))],
+  ]
+  for(const [agent,project,web,reported] of cases){
+    const p=launch({agent,access:{project,web},cwd:project?root:blank,onEvent:e=>events.push(e)})
+    await ready()
+    const call=mock.calls.at(-1)
+    call.proc.stdout.write([reported,...finished[agent]].map(e=>JSON.stringify(e)).join('\n')+'\n')
+    await assert.rejects(p,e=>/权限外/.test(e.message)&&!e.message.includes('HIDDEN'))
+  }
+  assert.equal(mock.calls.length,cases.length)
+  assert.equal(mock.kills.length,cases.length)
+  assert.deepEqual(events,[])
+})
+test('an unsupported flag never triggers a less restrictive retry, and discussion flags cannot change task authority',async t=>{
+  const {blank,mock,launch,ready}=accessFixture(t)
+  const access={project:false,web:false}
+  for(const agent of roles){
+    const p=launch({agent,access,cwd:blank})
+    await ready()
+    mock.calls.at(-1).proc.stderr.write('unknown option\n')
+    mock.calls.at(-1).finish([],1)
+    await assert.rejects(p,/不支持/)
+  }
+  assert.equal(mock.calls.length,3)
+  const p=launch({agent:'codex',phase:'execute',access})
+  await ready()
+  assert.ok(mock.calls.at(-1).args.includes('workspace-write'))
+  mock.calls.at(-1).finish(finished.codex)
+  await p
+  for(const agent of ['agy','claude'])await assert.rejects(launch({agent,phase:'execute',access}),/阶段/)
+  assert.equal(mock.calls.length,4)
+})

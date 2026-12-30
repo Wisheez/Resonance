@@ -10,6 +10,7 @@ import { memoryPlan,folderKey } from './knowledge.mjs'
 import { library,gitOverview } from './library.mjs'
 import { catalog } from './catalog.mjs'
 import { agentIds, checkedMembers } from './modes.mjs'
+import { checkedAccess } from './access.mjs'
 import { people } from './discussion.mjs'
 
 const phases = {
@@ -145,7 +146,8 @@ export class Workspace {
       if(m.type==='inspect'){
         const cwd=directory(m.path)
         const repo=await this.api.inspectRepo(cwd)
-        this.send({type:'project',cwd,repo,request:m.request,inheritance:this.rooms.knowledge.view(cwd).inheritance})
+        const {inheritance,memberPlans}=this.rooms.knowledge.inspect(cwd)
+        this.send({type:'project',cwd,repo,request:m.request,inheritance,memberPlans})
         return
       }
       if(m.type==='library'){
@@ -159,11 +161,12 @@ export class Workspace {
           this.send({type:'research.git',cwd,request:m.request,repo:await gitOverview(cwd)})
           return
         }
+        const access=checkedAccess(m.access)
         if(m.type==='research.write'){
           check(!this.active,'请等待本轮结束后再更新项目记忆。')
           this.rooms.knowledge.write(cwd,m)
         }
-        this.send({type:'research.view',request:m.request,cwd,...this.rooms.knowledge.view(cwd)})
+        this.send({type:'research.view',request:m.request,cwd,access,...this.rooms.knowledge.inspect(cwd,true,access)})
         return
       }
       if(m.type==='open') return this.openItem(m.id)
