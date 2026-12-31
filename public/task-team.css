@@ -61,6 +61,14 @@
 .task-who>span {flex:none;color:var(--muted)}
 .task-who>b {font-weight:550;color:var(--ink);text-align:right;overflow-wrap:anywhere}
 .task-retry-hint {overflow-wrap:anywhere;margin:0 3px 10px}
+.invalid-review {border:1px solid var(--line);padding:4px 12px}
+.invalid-review summary b {color:var(--amber)}
+.invalid-review summary span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.invalid-review[open] summary .ic {transform:rotate(90deg)}
+.invalid-review .body {font-size:14px;color:var(--sub);padding:8px 0 10px;border-top:1px solid var(--line)}
+.review-invalid .record time {display:none}
+.review-invalid .record small {position:static;clip-path:none;width:auto;height:auto;flex:none;white-space:nowrap;font-size:11px;color:var(--red)}
+.review-invalid:is(:hover,:focus-within):has(.thread-file) .record small {visibility:hidden}
 body:not(.meeting) #monitors:has(.person:nth-of-type(3)) {max-height:47vh;padding-block:10px 7px}
 body:not(.meeting) #monitors:has(.person:nth-of-type(4)) .person {padding-block:4px;line-height:1.4}
 body:not(.meeting) #monitors .person>span:not(.ava) {min-width:0}

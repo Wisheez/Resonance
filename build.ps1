@@ -109,7 +109,7 @@ foreach ($f in @('agy.svg','app.js','codex.svg','index.html','library.css','libr
     'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css','updates.css','updates.js',
     'claude.svg','members.js','members.css','teams.js','teams.css','memory.css',
     'providers.js','providers.css','task-team.js','task-team.css')) { $payload.Add("public\$f") }
-foreach ($f in 'overview.png','context.png','modes.png','members.png','team.png','permissions.png','memory-preview.png','providers.png','task-team.png') { $payload.Add("docs\$f") }
+foreach ($f in 'overview.png','context.png','modes.png','members.png','team.png','permissions.png','memory-preview.png','providers.png','task-team.png','review-invalid.png') { $payload.Add("docs\$f") }
 $dist=Join-Path $root 'dist'
 [void](New-Item -ItemType Directory -Path $dist -Force)
 $file=Join-Path $dist "Resonance-$version-win-x64.zip"

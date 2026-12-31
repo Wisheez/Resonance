@@ -232,6 +232,18 @@ export function approvalStamp(cwd,repo,scan){
   return {identity,files}
 }
 
+// An ACL change alone can advance ctime on Windows. This distinction is
+// for reporting only. approvalStamp still includes the entire raw stamp.
+function ctimeOnly(a,b){
+  if(typeof a!=='string'||typeof b!=='string')return false
+  // [Git index entry:]size.mtimeNs.ctimeNs.ino.mode
+  const pattern=/^((?:[^:]*:)?\d+\.-?\d+\.)-?\d+(\.\d+\.\d+)$/
+  const left=pattern.exec(a),right=pattern.exec(b)
+  return left&&right&&left[1]===right[1]&&left[2]===right[2]
+}
+const showMetadataPath=name=>safeName(name)&&name.length<=220&&
+  !/[\x00-\x1f\u202a-\u202e\u2066-\u2069]|(?:^|\/)\.|password|credential|token|secret|api[_-]?key|\.pem$|\.key$/i.test(name)
+
 export function changes(before, after) {
   if (!before || !after || before.kind !== after.kind || before.kind === 'unavailable') {
     return { files: [], summary: '快照不可用或仓库状态已变，无法比较本轮变动，请独立核查。' }
@@ -240,9 +252,11 @@ export function changes(before, after) {
   const b = new Map(after.data)
   const prior = new Set(before.dirty)
   const files = []
+  const metadata=[]
   let added = 0, removed = 0, overlap = 0
   for (const name of new Set([...a.keys(), ...b.keys()])) {
     if (a.get(name) === b.get(name)) continue
+    if (ctimeOnly(a.get(name),b.get(name))) { metadata.push(name); continue }
     files.push(name)
     if (!a.has(name)) added++
     if (!b.has(name)) removed++
@@ -251,7 +265,11 @@ export function changes(before, after) {
   const notes = new Set([...before.notes, ...after.notes])
   const lines = [files.length
     ? '本轮观察到新增 ' + added + '、修改 ' + (files.length - added - removed) + '、删除 ' + removed + ' 项。'
-    : '本轮未观察到文件变化。']
+    : metadata.length?'本轮未发现其他文件变动。':'本轮未观察到文件变化。']
+  const metadataOnly=metadata.sort().filter(showMetadataPath).slice(0,Math.min(8,Math.max(0,caps.report-files.length)))
+  const metadataOmitted=metadata.length-metadataOnly.length
+  if(metadata.length)lines.push('另有 '+metadata.length+' 项仅状态时间变化，未确认内容是否变化，不计入修改或必读清单。'+
+    (metadataOmitted?'受路径或长度限制，省略 '+metadataOmitted+' 项。':''))
   if (before.kind === 'git') {
     lines.push('执行前已有 ' + prior.size + ' 个未提交路径，本轮涉及其中 ' + overlap + ' 个。忽略文件不计。')
   }
@@ -259,5 +277,5 @@ export function changes(before, after) {
   if (files.length > caps.report) notes.add('清单仅列前 ' + caps.report + ' 项')
   if (notes.size) lines.push([...notes].join('。') + '。')
   const shown=files.sort().slice(0,caps.report)
-  return { files:shown, deleted:shown.filter(name=>!b.has(name)), omitted:files.length-shown.length, summary:lines.join('') }
+  return { files:shown, deleted:shown.filter(name=>!b.has(name)), omitted:files.length-shown.length, metadataOnly,metadataOmitted,summary:lines.join('') }
 }

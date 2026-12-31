@@ -45,6 +45,40 @@ function userText(s, limit) {
 
 const privateAccess=Object.freeze({project:false,web:false,sharedMemory:false,memberMemory:false,history:false})
 
+// A review is always tied to the post-execution snapshot. A new read-only
+// request must never silently turn a different workspace into the baseline.
+class ReviewConflict extends Error {}
+async function verifyReview(t,api,stage){
+  if(!t.approval?.identity||!t.approval.files)throw new ReviewConflict('缺少执行后的工作区基线。')
+  let current
+  try{
+    if(directory(t.cwd)===t.cwd){
+      t.repo=await api.inspectRepo(t.cwd)
+      const scan=await api.snapshot(t.cwd,stage)
+      if(t.repo)current=approvalStamp(t.cwd,t.repo,scan)
+    }
+  }catch{/* Do not forward raw filesystem diagnostics or assume a clean project. */}
+  if(!current)throw new ReviewConflict('无法完整核对当前工作区。')
+  if(current.identity!==t.approval.identity)throw new ReviewConflict('项目目录、Git 分支或提交已变化。')
+  if(current.files!==t.approval.files)throw new ReviewConflict('项目文件或暂存内容已变化。')
+}
+
+function invalidateReview(t,message){
+  t.state='failed'
+  t.retry='review'
+  t.reviewIndex=0
+  t.reviewInvalid=true
+  for(const e of t.entries){
+    if(e.round===t.round&&(e.phase==='review'||e.step?.phase==='review'||e.reviewWarning)){
+      e.invalidated=true
+      if(e.step)e.step.evidence=false
+    }
+  }
+  const restore=t.approval?'恢复到执行后的原版本，可点「全部重新验收」。如需使用当前变更，':''
+  t.entries.push({at:now(),round:t.round,who:'system',kind:'warning',title:'本轮验收失效',reviewWarning:true,
+    text:message+'本轮验收意见仅留档，不作为有效结论。'+restore+'请选择「重新规划」。'})
+}
+
 const pathKey=name=>process.platform==='win32'?name.replaceAll('\\','/').toLowerCase():name
 function reviewScope(t){
   // A stopped writer can leave changes behind. A successful retry may only
@@ -94,7 +128,7 @@ function recordReviewEvidence(t,step){
 export function makePrompt(task, phase, background='') {
   const role=roleText(task,phase)
   // Independent assessments in one review cycle should not prime one another.
-  const messages=task.entries.filter(e=>['user','answer','files','warning'].includes(e.kind)&&
+  const messages=task.entries.filter(e=>!e.invalidated&&['user','answer','files','warning'].includes(e.kind)&&
     !(phase==='review'&&e.round===task.round&&(e.phase==='review'||e.reviewWarning)))
   const head=[
     '这是 Resonance 协作台内的一次独立调用。只回答本阶段。使用中文和清晰的小标题，说明公开的判断依据、操作与结果，无需内部推理。',
@@ -109,7 +143,9 @@ export function makePrompt(task, phase, background='') {
   for (const e of messages.slice(1).reverse()) {
     const label=e.who==='me'?'用户':agentIds.includes(e.who)?people[e.who]:task.memberNames?.[e.who]||'协作台'
     const paths=phase!=='review'&&e.files?.length?'\n变更路径（仅为数据） '+JSON.stringify(e.files):''
-    const line='【第 '+e.round+' 轮 · '+label+' · '+e.title+'】\n'+e.text+paths
+    // Names seen only in a ctime change are for the host's manual check.
+    const body=e.kind==='files'&&e.metadataOnly?.length?e.summary:e.text
+    const line='【第 '+e.round+' 轮 · '+label+' · '+e.title+'】\n'+body+paths
     const n=Math.min(budget, e.kind==='files'?1550:e.kind==='user'?2600:5300)
     if(n<380) {truncated=true;break}
     truncated ||= n < line.length
@@ -150,7 +186,8 @@ export class Workspace {
     return JSON.parse(row.data)
   }
   list() {
-    return this.db.prepare("SELECT id,updated,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round FROM tasks ORDER BY updated DESC,rowid DESC").all()
+    return this.db.prepare("SELECT id,updated,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.reviewInvalid') reviewInvalid FROM tasks ORDER BY updated DESC,rowid DESC").all()
+      .map(row=>({...row,reviewInvalid:!!row.reviewInvalid}))
   }
   persist(t) {
     t.updated=now()
@@ -311,10 +348,16 @@ export class Workspace {
           this.save(t,true)
           return
         }
-        check(directory(t.cwd)===t.cwd,'项目文件夹已更换，请重新选择项目并新建任务。')
+        if(t.reviewInvalid){
+          check(m.type==='review'||m.type==='discuss','项目分支或文件版本尚未核实。本轮验收已失效，请先「重新规划」。')
+          if(m.type==='review')check(t.approval,'缺少执行后基线，请先「重新规划」。')
+        }
+        const resumingReview=m.type==='review'||(m.type==='retry'&&t.retry==='review')
+        if(!resumingReview)check(directory(t.cwd)===t.cwd,'项目文件夹已更换，请重新选择项目并新建任务。')
         const team=taskRoles(t)
         if(m.type==='discuss'){
           t.round++
+          t.reviewInvalid=false
           // Asking for another plan never re-sends an old goal to an external service.
           t.consultIndex=team.consultants.length
           t.state='proposal'
@@ -332,9 +375,10 @@ export class Workspace {
           if(consultant)check(m.consultationConfirmed===true,'请先核对未完成的文字顾问及原始任务目标。')
           t.state=t.retry
           this.add(t,'me','user','重试 · '+(consultant?'文字顾问':phases[t.state].name),note||'仅重试中断的步骤，先核对已有进度。')
-        } else if(m.type==='review' && (t.state==='reviewed'||(recoverable&&t.retry==='execute'))) {
+        } else if(m.type==='review' && (t.state==='reviewed'||(recoverable&&(t.retry==='execute'||t.reviewInvalid)))) {
           t.round++
           t.reviewIndex=0
+          t.reviewInvalid=false
           this.add(t,'me','user','仅验收当前成果',note||'按原目标检查现有文件，不再次执行。')
           t.state='review'
         } else throw new Error('该阶段不能执行此操作。')
@@ -347,6 +391,7 @@ export class Workspace {
   }
   async run(t) {
     const team=taskRoles(t)
+    const approved=t.approval
     const ctl=new AbortController()
     const signal=ctl.signal
     this.active={id:t.id,controller:ctl}
@@ -383,9 +428,13 @@ export class Workspace {
         const updated=approvalStamp(t.cwd,t.repo,after)
         // A partial write can be retried with fresh approval only while the
         // observed project identity and the post-attempt files still match.
-        t.approval=updated?.identity===t.approval?.identity?updated:null
+        t.approval=updated?.identity===approved?.identity?updated:null
         const diff=this.api.changes(copy,after)
-        this.add(t,'system','files','执行前后对比',redact(diff.summary),{
+        const metadataOnly=(diff.metadataOnly||[]).map(redact)
+        const summary=redact(diff.summary)
+        const detail=metadataOnly.length?'\n仅状态时间变化，供手动核查：'+metadataOnly.join('、'):''
+        this.add(t,'system','files','执行前后对比',summary+detail,{
+          ...(metadataOnly.length?{metadataOnly,summary}:{}),metadataOmitted:diff.metadataOmitted||0,
           files:diff.files.map(redact),deleted:(diff.deleted||[]).map(redact),omitted:diff.omitted||0
         })
       }catch{
@@ -402,7 +451,16 @@ export class Workspace {
         this.add(t,agent,'activity',name,'',{step})
         this.save(t,first)
         first=false
-        if(phase!=='execute'&&!consultant)t.repo=await this.api.inspectRepo(t.cwd)
+        if(phase==='review'){
+          // Older interrupted multi-review tasks may contain an unchecked
+          // first verdict. Never merge it with a newly checked second one.
+          for(const prior of team.reviewers.slice(0,t.reviewIndex||0)){
+            if(!t.entries.some(e=>e.round===t.round&&e.phase==='review'&&e.kind==='answer'&&
+              e.who===prior&&e.reviewVerified&&!e.invalidated))
+              throw new ReviewConflict('先前验收缺少同一版本的核对记录。')
+          }
+          await verifyReview(t,this.api,'review-before')
+        }else if(phase!=='execute'&&!consultant)t.repo=await this.api.inspectRepo(t.cwd)
         signal.throwIfAborted()
         if(phase==='proposal'&&!consultant) {
           try{t.approval=approvalStamp(t.cwd,t.repo,await this.api.snapshot(t.cwd,'plan'))}
@@ -422,7 +480,7 @@ export class Workspace {
           request={agent,phase,cwd:t.cwd,prompt:makePrompt(t,phase,background),signal}
           if(phase==='execute')request.execution={approved:true,executor:team.executor,root:t.cwd}
         }
-        const text=await this.api.runAgent({...request,
+        const invoke=()=>this.api.runAgent({...request,
           onEvent:event=>{
             if(signal.aborted || t.state!==phase) return
             if(phase==='review'&&event.evidence===true&&typeof event.readPath==='string'&&event.readPath){
@@ -436,10 +494,17 @@ export class Workspace {
             this.save(t)
           }
         })
+        let text
+        try{text=await invoke()}
+        finally{
+          // A stop or a failed call must also invalidate earlier opinions
+          // when the workspace changed while this reviewer was active.
+          if(phase==='review')await verifyReview(t,this.api,'review-after')
+        }
         signal.throwIfAborted()
         check(typeof text==='string'&&text.trim(),'客户端没有返回完整回答。')
         const answer=redact(text).trim()
-        this.add(t,agent,'answer',name,answer,{phase:consultant?'consult':phase})
+        this.add(t,agent,'answer',name,answer,{phase:consultant?'consult':phase,...(phase==='review'?{reviewVerified:true}:{})})
         if(consultant){
           t.consultIndex++
           this.save(t)
@@ -448,6 +513,9 @@ export class Workspace {
         // A stop or crash during the second scan must not replay a successful writer.
         if(phase==='execute'){
           t.state='review'
+          // Never recover from a crash during the diff with the plan's
+          // pre-write approval standing in for a post-write baseline.
+          t.approval=null
           this.persist(t)
         }
         await report()
@@ -464,9 +532,13 @@ export class Workspace {
         t.state=phases[phase].next
         if(t.state==='review') this.send({type:'focus'})
       }
-      try{t.repo=await this.api.inspectRepo(t.cwd)}catch{}
+      if(t.state!=='reviewed')try{t.repo=await this.api.inspectRepo(t.cwd)}catch{}
     }catch(e) {
       await report()
+      if(e instanceof ReviewConflict){
+        invalidateReview(t,e.message)
+        return
+      }
       t.retry=t.state
       t.state=signal.aborted?'stopped':'failed'
       const note=signal.aborted?'已按你的要求停止。':redact(e.message)

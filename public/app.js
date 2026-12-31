@@ -224,6 +224,13 @@ function home(){
 function format(s){return Rich.format(s)}
 function renderEntry(e,i,t){
   const stamp='<time title="'+date(e.at)+'">'+time(e.at)+'</time>'
+  if(e.invalidated){
+    const label=e.kind==='activity'?'活动记录':e.title
+    const content=e.kind==='activity'?e.step.items.map(l=>'<p>'+esc(l.text)+'</p>').join(''):format(e.text)
+    return '<details class="invalid-review" data-index="'+i+'"><summary>'+icon('chevron')+
+      '<b>验收失效</b><span>'+esc(TaskTeam.label(e.who,t))+' · '+esc(label)+'</span>'+stamp+
+      '</summary><div class="body">'+content+'</div></details>'
+  }
   if(e.kind==='activity'){
     const live=i===t.entries.length-1&&agentOf[t.state]
     const logs=e.step.items
@@ -260,7 +267,7 @@ function showTask(t,select=false){
     return title+renderEntry(e,i,t)
   }).join('')
   $('chat').querySelectorAll('details').forEach(d=>{d.open=open.includes(d.dataset.index)})
-  if(changed||old.state!==t.state||select||actor(old)!==actor(t)) dock(t)
+  if(changed||old.state!==t.state||select||actor(old)!==actor(t)||TaskTeam.invalid(old)!==TaskTeam.invalid(t)) dock(t)
   if(follow)scrollBottom()
   else $('feed').scrollTop=oldTop
   $('bottom').hidden=atBottom()
@@ -279,7 +286,10 @@ function dock(t){
     const retry=['failed','stopped'].includes(t.state)?(Providers.is(TaskTeam.actor(t,t.retry))?'重试咨询':retryNames[t.retry]):null
     const done=t.state==='reviewed'
     const main=retry|| (done?'批准修改并复验':'批准执行并验收')
-    $('dock').innerHTML='<div class="reply">'+TaskTeam.retryHint(t)+'<textarea aria-label="补充要求" id="note" rows="2" maxlength="2400" placeholder="需要补充要求吗？写在这里，再选择下一步…"></textarea><div class="controls">'+b('finish','结束任务','subtle')+'<span class="spacer"></span>'+(done||t.retry==='execute'?b('review',done?'仅重新验收':'仅验收现有结果'):'')+b('discuss','再讨论一轮')+b(retry?'retry':'execute',main,'primary')+'</div></div>'
+    const actions=TaskTeam.invalid(t)?
+      (t.approval?b('review','全部重新验收'):'')+b('discuss','重新规划','primary'):
+      (done||t.retry==='execute'?b('review',done?'仅重新验收':'仅验收现有结果'):'')+b('discuss','再讨论一轮')+b(retry?'retry':'execute',main,'primary')
+    $('dock').innerHTML='<div class="reply">'+TaskTeam.retryHint(t)+'<textarea aria-label="补充要求" id="note" rows="2" maxlength="2400" placeholder="需要补充要求吗？写在这里，再选择下一步…"></textarea><div class="controls">'+b('finish','结束任务','subtle')+'<span class="spacer"></span>'+actions+'</div></div>'
     $('note').value=drafts.get(t.id)||''
     Session.restore($('note'))
   }
@@ -294,7 +304,8 @@ setInterval(tick,1000)
 function exportText(){
   const bodyText='# '+task.title+'\n\n项目　'+lastPart(task.cwd)+'\n\n'+repoLabel(task.repo)+'\n\n'+task.entries.map(e=>{
     const body=e.kind==='activity'?e.step.items.map(l=>'- '+date(l.at)+'　'+l.text).join('\n'):e.text
-    return '## 第 '+e.round+' 轮 · '+TaskTeam.label(e.who,task)+' · '+e.title+'\n\n'+date(e.at)+'\n\n'+body+(e.files?.length?'\n\n'+e.files.map(f=>'- '+f).join('\n'):'')
+    const status=e.invalidated?'【验收失效，仅供留档】':''
+    return '## 第 '+e.round+' 轮 · '+status+TaskTeam.label(e.who,task)+' · '+e.title+'\n\n'+date(e.at)+'\n\n'+body+(e.files?.length?'\n\n'+e.files.map(f=>'- '+f).join('\n'):'')
   }).join('\n\n')
   const escape=s=>s.replace(/[.*+?^\x24{}()|[\]\\]/g,'\\$&')
   return bodyText
@@ -346,6 +357,10 @@ function act(a,b){
   else if(t){
     const data={id:t.id,rev:t.rev,text:$('note')?.value||''}
     const go=()=>{forceBottom=true;send(a,data)}
+    if(TaskTeam.invalid(t)){
+      if(a==='review')return TaskTeam.recheck(t,go)
+      if(a==='retry'||a==='execute')return toast('验收已失效，请先重新规划。')
+    }
     if(a==='stop'&&t.mode==='room')modal('停止当前发言？','<p>完整答复将保留。你可以稍后重试未完成的发言，或选择放弃。</p>',go,'确认停止')
     else if(a==='stop')modal('停止当前任务？','<p>会中断本次调用。已经写入的文件将保留，程序不会自动接着运行。</p>',go,'确定停止')
     if(a==='finish')modal('结束并保留记录？','<p>此任务将归档。之后仍可查阅和导出，或在同一项目下创建新任务。</p>',go,'结束任务')
@@ -424,8 +439,8 @@ function receive({data:m}){
       return
     }
     const isNew=!tasks.some(row=>row.id===t.id)
-    const {id,title,cwd,state,round,updated,mode,standalone,members,advisor,project:roomProject}=t
-    tasks=[{id,title,cwd,state,round,updated,mode,standalone,members,advisor,project:roomProject},...tasks.filter(v=>v.id!==id)].sort((a,b)=>b.updated-a.updated)
+    const {id,title,cwd,state,round,updated,mode,standalone,members,advisor,reviewInvalid,project:roomProject}=t
+    tasks=[{id,title,cwd,state,round,updated,mode,standalone,members,advisor,reviewInvalid,project:roomProject},...tasks.filter(v=>v.id!==id)].sort((a,b)=>b.updated-a.updated)
     if(isNew&&m.select){
       Projects.reveal(t)
       if(!t.parent)Session.clear((mode?'new-room:':'new-task:')+Projects.keyOf(t.standalone?null:t.cwd))

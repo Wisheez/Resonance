@@ -34,7 +34,9 @@ const TaskTeam=(()=>{
     if(phase==='review')return team.reviewers[t.reviewIndex||0]
     return null
   }
+  const invalid=t=>!!t?.reviewInvalid&&t.state!=='closed'
   function stage(t){
+    if(invalid(t))return '验收失效'
     if(t.state==='proposal'&&Providers.is(actor(t)))return '正在咨询'
     if(t.state==='response')return '正在复核'
     if(t.state==='review'&&roles(t).reviewers.length>1)
@@ -221,6 +223,17 @@ const TaskTeam=(()=>{
         go()
       },'批准本次执行')
   }
+  function recheck(t,go){
+    if(!t.approval)return toast('缺少执行后的版本记录，请重新规划。')
+    const reviewers=roles(t).reviewers
+    modal('全部重新验收？',
+      '<p>请先将项目恢复到执行后的原版本。系统会核对工作区，版本不一致时不会调用验收者。</p>'+
+      '<p>由 '+esc(namesOf(reviewers,t))+' 从头验收。本次只读，不会再次执行或修改文件。</p>',()=>{
+        if(task?.id!==t.id||task.rev!==t.rev||!invalid(task)||!task.approval||busy||offline)
+          return toast('任务状态已变化，请重新核对。')
+        go()
+      },'核对并验收')
+  }
   function retry(t,data,go){
     const team=roles(t),id=actor(t,t.retry)
     if(t.retry==='proposal'&&Providers.is(id)){
@@ -238,6 +251,11 @@ const TaskTeam=(()=>{
     go()
   }
   function retryHint(t){
+    if(invalid(t)){
+      const hint=t.approval?'若保留当前改动，请重新规划。全部重新验收需要恢复到执行后的原版本。':
+        '缺少可核对的执行后版本。请先重新规划，确认新方案后再批准写入。'
+      return '<p class="task-retry-hint" role="status">'+hint+'</p>'
+    }
     if(!t.retry||!t.taskTeam)return ''
     const id=actor(t,t.retry)
     const text=Providers.is(id)?'文字顾问 '+label(id,t)+' 未完成。「再讨论一轮」将跳过剩余顾问。':
@@ -245,5 +263,5 @@ const TaskTeam=(()=>{
       '待重试 · '+label(id,t)+' · '+labels[t.retry]
     return '<p class="task-retry-hint">'+esc(text)+'</p>'
   }
-  return {actor,stage,roles,ids,label,duty,edit,reset,refresh,changeProject,started,info,create,approve,retry,retryHint}
+  return {actor,stage,invalid,roles,ids,label,duty,edit,reset,refresh,changeProject,started,info,create,approve,retry,retryHint,recheck}
 })()

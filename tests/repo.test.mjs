@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, realpath, rm, mkdir, writeFile, unlink, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { inspectRepo, snapshot, changes } from '../repo.mjs'
+import { inspectRepo, snapshot, changes, approvalStamp } from '../repo.mjs'
 
 async function fixture(t, useGit = true) {
   const base = await realpath(tmpdir())
@@ -121,4 +121,46 @@ test('non-Git metadata snapshot skips directory links', async t => {
   assert.equal(a.kind, 'folder')
   assert.deepEqual(changes(a, await snapshot(dir)).files, ['added', 'notes.txt'])
   assert.match(changes(null, a).summary, /无法比较/)
+})
+
+test('ctime alone is reported separately without weakening workspace approval or review stamps',async t=>{
+  const {dir}=await fixture(t,false)
+  for(const kind of ['folder','git']){
+    const prefix=kind==='git'?'100644 '+'a'.repeat(40)+' 0:':''
+    const sample=ctime=>({kind,dirty:[],notes:[],data:[['control.txt',prefix+'7.200.'+ctime+'.130.33188']]})
+    const before=sample('100'),after=sample('300')
+    const diff=changes(before,after)
+    assert.deepEqual(diff.files,[])
+    assert.deepEqual(diff.metadataOnly,['control.txt'])
+    assert.match(diff.summary,/仅状态时间变化.*未确认内容是否变化/)
+    assert.notEqual(approvalStamp(dir,{},before).files,approvalStamp(dir,{},after).files)
+    for(const field of [0,1,3,4]){
+      const next=sample('300'),parts=next.data[0][1].split('.')
+      parts[field]+='5'
+      next.data[0][1]=parts.join('.')
+      assert.deepEqual(changes(before,next).files,['control.txt'])
+    }
+    if(kind==='git'){
+      after.data[0][1]=after.data[0][1].replace('a'.repeat(40),'b'.repeat(40))
+      assert.deepEqual(changes(before,after).files,['control.txt'])
+    }
+  }
+})
+
+test('metadata-only paths respect disclosure limits and never displace the main change list',()=>{
+  const names=['.env','private-key.pem','../stray','nested/.hidden','a'.repeat(225),
+    ...Array.from({length:12},(_,i)=>'control-'+i+'.txt')]
+  const sample=ctime=>({kind:'folder',dirty:[],notes:[],data:names.map(n=>[n,'1.2.'+ctime+'.4.5'])})
+  const a=sample(3),b=sample(6)
+  const diff=changes(a,b)
+  assert.equal(diff.metadataOnly.length,8)
+  assert.ok(diff.metadataOnly.every(name=>/^control-/.test(name)))
+  assert.equal(diff.metadataOmitted,9)
+  assert.match(diff.summary,/省略 9 项/)
+  for(let i=0;i<299;i++)b.data.push(['file-'+i+'.txt','1.2.3.4.5'])
+  const mixed=changes(a,b)
+  assert.equal(mixed.files.length,299)
+  assert.equal(mixed.metadataOnly.length,1)
+  assert.equal(mixed.omitted,0)
+  assert.match(mixed.summary,/新增 299、修改 0、删除 0/)
 })

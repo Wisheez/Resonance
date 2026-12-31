@@ -1,5 +1,5 @@
 import childProcess from 'node:child_process'
-import { readdirSync, statSync, lstatSync, realpathSync, readFileSync } from 'node:fs'
+import { readdirSync, statSync, lstatSync, realpathSync, readFileSync, openSync, closeSync, fstatSync, readSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
@@ -328,7 +328,64 @@ function checkReportedTool(agent,name,access,scope){
   if(/^(?:mcp(?:_|$)|write_file$|edit_file$|run_command$|command$|shell$|bash$|write_to_file$)/.test(name))throw new AccessViolation()
 }
 
-function transcript(agent, emit, cwd, round, access, scope) {
+// Never run an event's command. Accept a narrow, single-file read syntax only.
+// This includes the Windows wrapper emitted by Codex exec --json.
+function codexReadFile(command) {
+  if(typeof command!=='string'||command.length>8192||/[\r\n\0]/.test(command))return
+  // Windows event strings may still escape every backslash after JSON parsing.
+  // Device and UNC paths remain forbidden by the local path checks below.
+  let inner=windows?command.trim().replaceAll('\\\\','\\'):command.trim()
+  const wrapper=/^(?:"([^"]+)"|'([^']+)'|(.+?))\s+(?:(?:-NoLogo|-NoProfile|-NonInteractive)\s+)*-Command\s+(.+)$/i.exec(inner)
+  if(wrapper){
+    const shell=(wrapper[1]||wrapper[2]||wrapper[3]).replaceAll('/','\\').toLowerCase()
+    const programs=process.env.ProgramFiles||'C:\\Program Files'
+    const system=process.env.SystemRoot||'C:\\Windows'
+    const desktop=path.win32.join(process.env.USERPROFILE||os.homedir(),'.cache','codex-runtimes',
+      'codex-primary-runtime','dependencies','native','powershell','pwsh.exe')
+    if(!['powershell','powershell.exe','pwsh','pwsh.exe',desktop.toLowerCase(),
+      path.win32.join(programs,'PowerShell','7','pwsh.exe').toLowerCase(),
+      path.win32.join(system,'System32','WindowsPowerShell','v1.0','powershell.exe').toLowerCase()].includes(shell))return
+    inner=wrapper[4]
+    if(/^"[^"]*"$/.test(inner))inner=inner.slice(1,-1)
+  }
+  const pattern=/^Get-Content\s+((?:(?:-Raw|-Encoding\s+UTF8)\s+)*)-LiteralPath\s+(?:'((?:[^']|'')+)'|"([^"$\x60]+)")((?:\s+(?:-Raw|-Encoding\s+UTF8))*)$/i
+  const match=pattern.exec(inner)
+  if(!match)return
+  const flags=(match[1]+match[4]).trim().toLowerCase().split(/\s+/)
+  if(new Set(flags).size!==flags.length)return
+  const file=match[2]?.replaceAll("''","'")||match[3]
+  if(localPath(file)&&!/[‘’“”]/.test(file))return file
+}
+
+// A zero exit code alone cannot prove the file was returned. Compare with
+// the complete local UTF-8 text, allowing only PowerShell's extra newline.
+// The raw command and file content never enter the public event channel.
+function verifiedText(cwd,root,file,output){
+  const max=2*1024*1024
+  if(!root||!file||typeof output!=='string'||!output.trim()||output.length>max+2)return
+  let fd
+  try{
+    const rel=projectTarget(cwd,file,root)
+    if(rel.split('/').some(name=>name.startsWith('.')||
+      /(?:^|[._-])(?:passwords?|credentials?|secrets?|tokens?|api[_-]?key|auth|cookies?|id_rsa|id_ed25519)(?:[._-]|$)|密码|密钥|凭据/i.test(name)))return
+    const info=lstatSync(file,{bigint:true})
+    if(!info.isFile()||info.nlink!==1n||info.size<1n||info.size>BigInt(max))return
+    fd=openSync(file,'r')
+    const unchanged=()=> {
+      const current=fstatSync(fd,{bigint:true})
+      return ['dev','ino','size','mtimeNs','ctimeNs','nlink'].every(k=>info[k]===current[k])
+    }
+    if(!unchanged())return
+    const bytes=Buffer.alloc(Number(info.size))
+    if(readSync(fd,bytes,0,bytes.length,0)!==bytes.length||bytes.includes(0)||!unchanged())return
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).replaceAll('\r\n','\n')
+    const result=output.replaceAll('\r\n','\n')
+    if(result===text||result===text+'\n')return rel
+  }catch{ /* Inaccessible, linked or unsupported content remains unverified. */ }
+  finally{if(fd!==undefined)closeSync(fd)}
+}
+
+function transcript(agent, emit, cwd, round, access, scope, review=false) {
   // Only a completed, named direct read inside the selected project can
   // corroborate a review. Search results and directory listings are not reads.
   function readPath(value) {
@@ -359,9 +416,44 @@ function transcript(agent, emit, cwd, round, access, scope) {
   function diagnostic(text) {
     if (typeof text === 'string') state.info = (state.info + '\n' + text).slice(-16384)
   }
+  // Defer evidence until the entire turn and CLI process have succeeded.
+  const evidence=new Map()
+  let reviewRoot
+  if(review&&agent==='codex'){
+    try{reviewRoot=lstatSync(cwd,{bigint:true})}catch{}
+  }
+  function observeRead(type,item){
+    const {id,command}=item
+    if(typeof id!=='string'||!id||id.length>128||state.complete||state.failed)return
+    if(type==='item.started'){
+      if(evidence.has(id)){evidence.set(id,null);return}
+      if(evidence.size>=1000||item.status!=='in_progress')return
+      const file=codexReadFile(command)
+      evidence.set(id,file?{command,file}:null)
+    }else if(evidence.has(id)){
+      const prior=evidence.get(id)
+      if(!prior?.file||prior.command!==command||item.error||item.is_error||item.success===false||
+         (type==='item.completed'&&(item.status!=='completed'||item.exit_code!==0))){
+        evidence.set(id,null)
+      }else if(type==='item.completed'){
+        const rel=verifiedText(cwd,reviewRoot,prior.file,item.aggregated_output)
+        evidence.set(id,rel?{rel}:null)
+      }
+    }
+  }
+  function reportReads(){
+    const seen=new Set()
+    for(const item of evidence.values()){
+      if(!item?.rel||seen.has(item.rel))continue
+      seen.add(item.rel)
+      emit({kind:'activity',text:'阅读文件完成 · '+item.rel,evidence:true,readPath:item.rel})
+    }
+  }
   function codex(event) {
     const { type, item } = event
     if (item && ['item.started','item.updated','item.completed'].includes(type))checkReportedTool(agent,item.type,access,scope)
+    if(reviewRoot&&item?.type==='command_execution'&&['item.started','item.updated','item.completed'].includes(type))
+      observeRead(type,item)
     if (type === 'turn.started') activity('已接收任务')
     if (type === 'turn.completed') {
       reportUsage(event.usage)
@@ -579,7 +671,7 @@ function transcript(agent, emit, cwd, round, access, scope) {
     else if(agent === 'claude')claude(event)
     else agy(event)
   }
-  return { state, line, diagnostic }
+  return { state, line, diagnostic, reportReads }
 }
 
 function terminate(child) {
@@ -669,7 +761,7 @@ function command(agent, phase, prompt, model, images, access, scope, cwd) {
       args: ['--no-daemon', '--ask-for-approval', 'never', 'exec', '--json', '--ephemeral',
         '--skip-git-repo-check', '--no-subagents', '--color', 'never', '--sandbox', policy,
         ...discussion, ...selection, ...media, '-'],
-      input: prompt,
+      input: phase==='review'?prompt+"\n\n验收读取方式：对需要核对的普通 UTF-8 文本文件，逐个单独运行 Get-Content -LiteralPath '文件完整绝对路径' -Raw -Encoding UTF8，每次一条命令，不使用管道、拼接或输出截断。请直接检查内容，仅在答复中列出必要的依据，不回显敏感信息。":prompt,
     }
   }
   // agy 1.6 ignores piped text in -p mode. Bound CreateProcess command length,
@@ -734,7 +826,7 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
     }
     let pending = ''
     let stopped = null
-    const { state, diagnostic, line } = transcript(agent, onEvent, cwd, phase === 'round',limits,scope)
+    const { state, diagnostic, line, reportReads } = transcript(agent, onEvent, cwd, phase === 'round',limits,scope,phase==='review')
     function releasePipes() {
       child.stdout.destroy()
       child.stderr.destroy()
@@ -788,7 +880,10 @@ export async function runAgent({ agent, phase, cwd, prompt, model, images=[], si
       receive('', true)
       if (stopped) reject(stopped)
       else if (code !== 0 || state.failed || !state.complete || !state.answer) reject(friendlyError(label, state.info, code))
-      else resolve(state.answer)
+      else {
+        try{reportReads();resolve(state.answer)}
+        catch{reject(new Error(label+' 无法保存读取记录，请核对成果。'))}
+      }
     })
     child.stdin.end(input, 'utf8')
   })

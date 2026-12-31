@@ -22,8 +22,8 @@ function fixture(t) {
   const deps = {
     detect: () => ({ agy: 'fake-agy', codex: 'fake-codex' }),
     inspectRepo: async cwd => ({ git: true, branch: 'main', root: cwd, dirty: 2, remote: 'org/project' }),
-    // The original sequence counts execution reports, not the read-only planning baseline.
-    snapshot: async (cwd, phase) => phase==='plan'?{}:({ sequence: snapshots.push(cwd) }),
+    // The original sequence counts execution reports, not read-only plan or review checks.
+    snapshot: async (cwd, phase) => ['before','after'].includes(phase)?{ sequence: snapshots.push(cwd) }:{},
     changes: (before, after) => ({
       files: ['测量结果/表格.csv'],
       summary: '快照 ' + before.sequence + ' 至 ' + after.sequence + ' 发现文件变化。'
@@ -121,9 +121,9 @@ test('执行已回答，文件对比时中断只允许从验收恢复', async t 
   const c=fixture(t)
   await c.create()
   const scan=c.ws.api.snapshot
-  c.ws.api.snapshot=async cwd=>{
-    if(c.snapshots.length) await c.act('stop')
-    return scan(cwd)
+  c.ws.api.snapshot=async (cwd,phase)=>{
+    if(phase==='after') await c.act('stop')
+    return scan(cwd,phase)
   }
   await c.act('execute',{confirmed:true})
   assert.equal(c.current().state,'stopped')

@@ -31,13 +31,19 @@ Choose **新建任务 → 自定义分工** (New task → Customize roles). Use 
 2. **Authorize a single attempt.** Planning, the executor's response to the plan and review are read-only stages. Verify the folder, executor and scope before choosing **批准本次执行**. Codex can edit files and run commands in its workspace. Claude Code and Antigravity are limited to file edits. Check separately anything requiring a command. Stopping can leave partial changes. A retry of the write or a new revision requires fresh approval.
 3. **Check each review.** Reviewers run in sequence. Each receives the task context without the other review or its evidence warnings from this round. They share the same project and may see earlier rounds. Retrying an interrupted review resumes at the unfinished reviewer without another execution. You decide whether to accept the result.
 
-Choose a trusted local project folder and back it up. Avoid a drive root or home directory. Clients enforce tool and path restrictions. A violation may be reported after an operation has started. New execution paths have been tested with simulated clients only. See [Security](SECURITY.md) and the [4.3.0 release notes](docs/releases/4.3.0.md).
+Choose a trusted local project folder and back it up. Avoid a drive root or home directory. Clients enforce tool and path restrictions. A violation may be reported after an operation has started. Single-file edits and reviews were exercised with all three live clients in disposable folders. Client versions, policies and file types can still affect behavior. See [Security](SECURITY.md) and the [4.3.1 release notes](docs/releases/4.3.1.md).
+
+## 4.3.1 review consistency
+
+![Invalidated review with synthetic data](docs/review-invalid.png)
+
+Before and after every reviewer, Resonance compares the directory, Git branch, commit and scanned file metadata with the post-execution snapshot. A mismatch or missing snapshot stops the review. Invalidated responses remain labeled in history and exports and are excluded from subsequent prompts. Use **重新规划** to plan with the changed files, or restore the recorded version and choose **全部重新验收** to repeat all reviews without running the writer again. Missing baselines require a new plan. Changes to the status timestamp alone are reported separately for inspection and still count toward version checks.
 
 ## Approval and evidence
 
 Review the recipients when restoring a draft or changing the roster. An @mention still belongs to the public conversation. Project drafts track memory preferences. If the branch or scanned workspace changes before execution, review the files and request a new planning round. Older plans may need a fresh approval baseline too. Check the review evidence against the actual changes. Metadata scans cannot guarantee that every edit is detected.
 
-An evidence warning means successful direct reads were missing, some changed files were unaccounted for, or paths were omitted. Searches, directory listings and shell text do not count. A Codex review can trigger this warning even if a command read a file. Inspect the files yourself or choose **仅重新验收** to repeat review without writing.
+An evidence warning means successful direct reads were missing, some changed files were unaccounted for, or paths were omitted. Searches, directory listings and shell text do not count. For Codex review, an individual successful Get-Content read can count when its complete output matches a nonempty UTF-8 project file of at most 2 MiB. Combined commands, truncated output, restricted paths and unsupported files leave the warning in place. Inspect the files yourself or choose **仅重新验收** to repeat review without writing.
 
 Minutes preserve explicit quotations after a public reply is replaced. Summaries require history permission. Nonempty keys must be at least eight visible ASCII characters. Replace older short keys, or clear them on local services that need no authentication.
 
