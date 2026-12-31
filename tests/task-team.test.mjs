@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {recordedWriter} from './recorded-writer.mjs'
 import assert from 'node:assert/strict'
 import {mkdtempSync,mkdirSync,realpathSync,rmSync,readdirSync,readFileSync,writeFileSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -49,6 +50,7 @@ function bench(t){
     events.push(structuredClone(event))
     if(event.type==='task')current=structuredClone(event.task)
   },{
+    executeWriter:recordedWriter,
     providers,detect:()=>Object.fromEntries([...available].map(id=>[id,'mock'])),
     inspectRepo:async()=>({git:false,root:dir,branch:'',dirty:0,remote:''}),
     snapshot:async()=>({kind:'folder',data:readdirSync(dir).sort().map(name=>[name,readFileSync(path.join(dir,name),'utf8')]),dirty:[],notes:[]}),

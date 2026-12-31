@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {recordedWriter} from './recorded-writer.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync,mkdirSync,realpathSync,rmSync,writeFileSync,readFileSync,existsSync,unlinkSync} from 'node:fs'
@@ -23,6 +24,7 @@ function fixture(t,advisor='agy',withGit=false){
   }
   const calls=[],events=[]
   const desk=new Workspace(':memory:',msg=>events.push(structuredClone(msg)),{
+    executeWriter:recordedWriter,
     detect:()=>({[advisor]:'mock',codex:'mock'}),
     runAgent:async args=>{
       calls.push(args)

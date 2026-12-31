@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {recordedWriter} from './recorded-writer.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {mkdtempSync,mkdirSync,realpathSync,rmSync,readFileSync,writeFileSync} from 'node:fs'
@@ -23,6 +24,7 @@ function scenario(t,{git=false}={}){
   }
   const calls=[],events=[]
   const boot=()=>new Workspace(db,event=>events.push(structuredClone(event)),{
+    executeWriter:recordedWriter,
     detect:()=>({agy:'mock',claude:'mock',codex:'mock'}),
     runAgent:async a=>{
       calls.push(a)

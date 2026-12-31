@@ -18,21 +18,23 @@
 <link rel="stylesheet" href="teams.css?v=4.2">
 <link rel="stylesheet" href="memory.css?v=4.1">
 <link rel="stylesheet" href="providers.css?v=4.2">
-<link rel="stylesheet" href="task-team.css?v=4.3.1">
+<link rel="stylesheet" href="task-team.css?v=4.4">
+<link rel="stylesheet" href="workspace.css?v=4.4">
 <script defer src="marked.umd.js?v=17"></script>
 <script defer src="rich.js?v=4.2"></script>
 <script defer src="library.js?v=1"></script>
 <script defer src="providers.js?v=4.2.1"></script>
-<script defer src="task-team.js?v=4.3.1"></script>
+<script defer src="task-team.js?v=4.4"></script>
 <script defer src="members.js?v=4.3"></script>
 <script defer src="modes.js?v=4.2"></script>
 <script defer src="teams.js?v=4.2"></script>
 <script defer src="research.js?v=4.2"></script>
 <script defer src="session.js?v=4.2.1"></script>
-<script defer src="room.js?v=4.2.1"></script>
-<script defer src="projects.js?v=4.3.1"></script>
+<script defer src="room.js?v=4.4"></script>
+<script defer src="projects.js?v=4.4"></script>
 <script defer src="updates.js?v=1"></script>
-<script defer src="app.js?v=4.3.1"></script>
+<script defer src="workspace.js?v=4.4"></script>
+<script defer src="app.js?v=4.4"></script>
 </head>
 <body>
 <aside id="rail" aria-label="工作区">
@@ -129,6 +131,7 @@
       <div id="selected"></div>
       <div class="kb-project" id="kbTask" hidden>
         <button class="subtle" data-action="task-insights"><i data-icon="book"></i>项目概览</button>
+        <button class="subtle" id="taskFiles" data-action="workspace"><i data-icon="files"></i>工作区文件</button>
         <label><input type="checkbox" id="taskInherit">本次任务带入已启用的项目记忆</label>
       </div>
       <div class="road">

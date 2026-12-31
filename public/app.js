@@ -101,7 +101,7 @@ const lastPart=s=>s.split(/[\\/]/).filter(Boolean).pop()||s
 const time=at=>new Date(at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false})
 const day=at=>new Date(at).toLocaleDateString('zh-CN',{month:'short',day:'numeric'})
 const date=at=>new Date(at).toLocaleString('zh-CN',{hour12:false})
-const labels={proposal:'正在提案',response:'正在回应',planned:'等待你批准',execute:'正在执行',review:'正在验收',reviewed:'等待你决定',failed:'需要处理',stopped:'已停止',closed:'已结束'}
+const labels={proposal:'正在提案',response:'正在回应',planned:'等待你批准',execute:'副本执行中',preview:'待确认变更',review:'正在验收',reviewed:'等待你决定',failed:'需要处理',stopped:'已停止',closed:'已结束'}
 Object.assign(labels,{listening:'等你发言',speaking:'发言中',halted:'已中断',archived:'已归档'})
 const retryNames={proposal:'重试提案',response:'重试回应',execute:'重新批准执行',review:'仅重试验收'}
 const names=new Proxy({agy:'Antigravity',codex:'Codex',claude:'Claude Code',me:'你',system:'Resonance'},{get:(base,id)=>Providers.is(id)?Providers.label(id,task):base[id]})
@@ -127,7 +127,7 @@ function modal(title,content,action,ok='知道了'){
   if(!$('modal').open)$('modal').showModal()
 }
 function help(){
-  modal('使用指南','<h3>API 与本地模型</h3><p>从左栏添加连接。选择协议，填入成员名称、基础地址和模型 ID，远程服务需填写密钥。获取模型会向指定服务查询列表，保存时不发起网络请求。点击「加入讨论」核对成员并保存。接口默认只接收本次问题、主动引用和角色要求，启用历史、记忆或资料后，相关文字也会发送给该服务。回复会保存在本机并可能在后续讨论中共享。请核实服务商的隐私政策与费用。</p><h3>团队与权限</h3><p>在新讨论或等待发言时设置每位成员的角色与读取权限。团队预设可以跨项目复用，但不包含资料、记忆或自动发言轮数。保存记忆时选择「项目共享」或指定成员，并在研究面板查看每位成员本轮收到的内容。专属记忆只交给指定客户端，但公开发言仍可能披露相关信息。</p><h3>选择 AI 成员</h3><p>点「添加成员」或左栏的 ＋，选择一至六位 AI，展开箭头可查看程序路径。项目会记住新讨论的组合。已有讨论保留自己的成员，轮次结束后可更换。加入成员后，下次发言可能会向其提供本场历史与启用的记忆。</p><h3>项目记忆与上下文</h3><p>点讨论顶部的研究面板图标，查看目标、进度、记忆和上下文。点「阶段交接」核对摘录后保存。已启用的记忆可在同目录新讨论中继承。只读讨论不会自动向 GitHub 写入。需要连续讨论时，在「主持人模式」里选择其他模式和轮数。</p><h3>按项目整理</h3><p>点侧栏「项目」旁的文件夹加号，选择本地文件夹。点项目名展开或收起，点右侧的 ＋ 发起讨论，点 ⋯ 新建任务、置顶或改显示名称。按 Ctrl + K 可搜索项目和记录。</p><p>同一文件夹下的任务和讨论会自动归在一起。可用独立讨论旁的 ⋯ 调整侧栏分组，这不会改变原讨论的目录、可用资料或记忆。要使用项目文件，请从项目旁的 ＋ 新建讨论。</p><h3>多人讨论</h3><p>首轮各自作答，之后轮流先说，默认逐轮暂停。输入 @Codex、@Claude、@Antigravity 或 @自定义成员名 加空格可指定发言人，点击「继续一轮」让当前所选成员接着讨论。引用、收藏和分支在消息下方。</p><p>只有你确认的项目记忆会用于同一目录的新讨论。讨论只读。需要实施时，通过「更多」转入任务，核对草稿，另行批准执行。</p><h3>01　连接同一个项目</h3><p>选择本机项目文件夹。如果使用 GitHub，请选已克隆的仓库。相关成员共用当前文件和分支，协作台不会自动提交或推送。</p><h3>02　每轮由你决定</h3><p>任务可用原有双人协作，或点「自定义分工」，选择不同的本机客户端负责规划和执行，由一至两位非执行者独立验收。执行者先复核方案，获批后才可修改文件。Codex 可运行命令，Claude Code 和 Antigravity 只能编辑文件。可选文字顾问仅在首次规划前收到核对过的任务目标，不会额外获得项目文件或后续发言。重试咨询需要再次确认，选择「再讨论一轮」会跳过尚未完成的顾问。</p><h3>03　查看进度和历史</h3><p>点击消息里的活动记录查看时间与公开进度。运行期间关闭窗口会最小化。执行转入验收或需要决策时会唤起窗口。停止不会撤销已写入的文件。可以用「导出」单独保存记录。</p><h3>04　连接与隐私</h3><p>使用所选成员自己的 CLI 登录与模型服务，可能消耗额度。这里展示 Resonance 发起的独立会话，不读取其他窗口的聊天或内部思维链。长任务只转发原目标和最近的部分上下文。</p><p>历史保存在本机 %LOCALAPPDATA%\\DuoDesk。任务可能出现在本机进程参数或客户端记录里，请勿输入密码、密钥或不允许发给模型的材料。</p>',null)
+  modal('使用指南','<h3>工作区文件与备份</h3><p>从项目旁的 ⋯、任务页或项目讨论的更多菜单打开「工作区文件」。可新建、编辑、重命名和删除支持的文件。预览后确认才会写入。每次写入会自动备份，切换到「备份」可核对反向变更并撤销。若当前文件与备份后的版本不符，会停止覆盖。</p><p>AI 执行者在临时副本中产生候选改动。点「查看变更」逐项勾选和确认，才会写回原目录并开始验收。未选项会丢弃。发生冲突请先放弃旧预览并重新规划。</p><h3>API 与本地模型</h3><p>从左栏添加连接。选择协议，填入成员名称、基础地址和模型 ID，远程服务需填写密钥。获取模型会向指定服务查询列表，保存时不发起网络请求。点击「加入讨论」核对成员并保存。接口默认只接收本次问题、主动引用和角色要求，启用历史、记忆或资料后，相关文字也会发送给该服务。回复会保存在本机并可能在后续讨论中共享。请核实服务商的隐私政策与费用。</p><h3>团队与权限</h3><p>在新讨论或等待发言时设置每位成员的角色与读取权限。团队预设可以跨项目复用，但不包含资料、记忆或自动发言轮数。保存记忆时选择「项目共享」或指定成员，并在研究面板查看每位成员本轮收到的内容。专属记忆只交给指定客户端，但公开发言仍可能披露相关信息。</p><h3>选择 AI 成员</h3><p>点「添加成员」或左栏的 ＋，选择一至六位 AI，展开箭头可查看程序路径。项目会记住新讨论的组合。已有讨论保留自己的成员，轮次结束后可更换。加入成员后，下次发言可能会向其提供本场历史与启用的记忆。</p><h3>项目记忆与上下文</h3><p>点讨论顶部的研究面板图标，查看目标、进度、记忆和上下文。点「阶段交接」核对摘录后保存。已启用的记忆可在同目录新讨论中继承。只读讨论不会自动向 GitHub 写入。需要连续讨论时，在「主持人模式」里选择其他模式和轮数。</p><h3>按项目整理</h3><p>点侧栏「项目」旁的文件夹加号，选择本地文件夹。点项目名展开或收起，点右侧的 ＋ 发起讨论，点 ⋯ 新建任务、置顶或改显示名称。按 Ctrl + K 可搜索项目和记录。</p><p>同一文件夹下的任务和讨论会自动归在一起。可用独立讨论旁的 ⋯ 调整侧栏分组，这不会改变原讨论的目录、可用资料或记忆。要使用项目文件，请从项目旁的 ＋ 新建讨论。</p><h3>多人讨论</h3><p>首轮各自作答，之后轮流先说，默认逐轮暂停。输入 @Codex、@Claude、@Antigravity 或 @自定义成员名 加空格可指定发言人，点击「继续一轮」让当前所选成员接着讨论。引用、收藏和分支在消息下方。</p><p>只有你确认的项目记忆会用于同一目录的新讨论。讨论只读。需要实施时，通过「更多」转入任务，核对草稿，另行批准执行。</p><h3>01　连接同一个项目</h3><p>选择本机项目文件夹。如果使用 GitHub，请选已克隆的仓库。相关成员共用当前文件和分支，协作台不会自动提交或推送。</p><h3>02　每轮由你决定</h3><p>任务可用原有双人协作，或点「自定义分工」，选择不同的本机客户端负责规划和执行，由一至两位非执行者独立验收。执行者先复核方案，获批后才可以在工作副本内生成改动。你勾选并确认后才写回。Codex 可在副本中运行命令，Claude Code 和 Antigravity 只能编辑副本文件。可选文字顾问仅在首次规划前收到核对过的任务目标，不会额外获得项目文件或后续发言。重试咨询需要再次确认，选择「再讨论一轮」会跳过尚未完成的顾问。</p><h3>03　查看进度和历史</h3><p>点击消息里的活动记录查看时间与公开进度。运行期间关闭窗口会最小化。执行转入验收或需要决策时会唤起窗口。停止不会撤销已写入的文件。可以用「导出」单独保存记录。</p><h3>04　连接与隐私</h3><p>使用所选成员自己的 CLI 登录与模型服务，可能消耗额度。这里展示 Resonance 发起的独立会话，不读取其他窗口的聊天或内部思维链。长任务只转发原目标和最近的部分上下文。</p><p>历史保存在本机 %LOCALAPPDATA%\\DuoDesk。任务可能出现在本机进程参数或客户端记录里，请勿输入密码、密钥或不允许发给模型的材料。</p>',null)
 }
 function history(){Projects.render()}
 let detected={}, checkTimer
@@ -200,6 +200,7 @@ function refreshHome(){
   $('kbTask').hidden=!project
   $('goal').readOnly=pendingProject
   $('taskInherit').disabled=pendingProject
+  $('taskFiles').disabled=pendingProject||!!busy||offline
   $('picker').querySelector('span').textContent=pendingProject?'正在检查…':project?lastPart(project.cwd):'选择项目文件夹'
   $('picker').title=project?.cwd||''
   $('picker').className=project?'selected':''
@@ -258,7 +259,7 @@ function showTask(t,select=false){
   $('thread').hidden=false
   $('headline').textContent=t.title
   $('headline').title=t.title
-  $('tools').innerHTML=badge(t.state,TaskTeam.stage(t))+button('task-roster','任务分工','subtle','sliders')+button('export','导出','subtle','export')
+  $('tools').innerHTML=badge(t.state,TaskTeam.stage(t))+button('workspace','工作区文件','subtle','files')+button('task-roster','任务分工','subtle','sliders')+button('export','导出','subtle','export')
   $('context').innerHTML='<button data-action="project" title="'+esc(t.cwd)+'">'+icon('folder')+'<b>'+esc(lastPart(t.cwd))+'</b><span>'+esc(repoLabel(t.repo))+'</span></button><b>第 '+t.round+' 轮</b>'
   let round=null
   $('chat').innerHTML=t.entries.map((e,i)=>{
@@ -279,13 +280,16 @@ function dock(t){
   const b=button
   if(t.state==='closed') $('dock').innerHTML='<div class="controls"><span>此任务已结束，记录已保存</span>'+b('clone','同项目新建任务','mild','plus')+'</div>'
   else if(busy&&busy!==t.id)$('dock').innerHTML='<div class="controls"><span>另一个任务正在运行</span>'+b('live','返回运行中的任务','mild')+'</div>'
+  else if(t.state==='preview'){
+    $('dock').innerHTML='<div class="controls"><b>待确认 '+Number(t.preview?.rows?.length||0)+' 项变更</b><span class="spacer"></span>'+b('workspace-preview','查看变更','primary','files')+'</div>'
+  }
   else if(agentOf[t.state]){
     $('dock').innerHTML='<div class="controls"><span class="spin"></span><b>'+esc(TaskTeam.label(actor(t),t))+' '+esc(TaskTeam.stage(t))+'</b><time id="elapsed"></time><span class="spacer"></span>'+b('stop','停止','red','stop')+'</div>'
     tick()
   }else{
     const retry=['failed','stopped'].includes(t.state)?(Providers.is(TaskTeam.actor(t,t.retry))?'重试咨询':retryNames[t.retry]):null
     const done=t.state==='reviewed'
-    const main=retry|| (done?'批准修改并复验':'批准执行并验收')
+    const main=retry|| (done?'生成修改预览':'批准副本执行')
     const actions=TaskTeam.invalid(t)?
       (t.approval?b('review','全部重新验收'):'')+b('discuss','重新规划','primary'):
       (done||t.retry==='execute'?b('review',done?'仅重新验收':'仅验收现有结果'):'')+b('discuss','再讨论一轮')+b(retry?'retry':'execute',main,'primary')
@@ -323,6 +327,8 @@ function create(){
 function act(a,b){
   const t=task
   if(a.startsWith('session-'))return Session.act(a,b)
+  if(a==='workspace')return WorkspaceFiles.open(t?.cwd||project?.cwd)
+  if(a==='workspace-preview'&&t?.state==='preview')return WorkspaceFiles.open(t.cwd,t)
   if(a==='task-team')return TaskTeam.edit()
   if(a==='task-reset')return TaskTeam.reset()
   if(a==='task-roster'&&t&&t.mode!=='room')return TaskTeam.info(t)
@@ -386,7 +392,7 @@ function receive({data:m}){
     if(m.message){if($('modal').open&&$('memberNotice'))$('memberNotice').textContent=m.message;else toast(m.message)}
     return
   }
-  if(Updates.receive(m)||Providers.receive(m))return
+  if(WorkspaceFiles.receive(m)||Updates.receive(m)||Providers.receive(m))return
   if(Library.receive(m)||Research.receive(m)||Projects.receive(m))return
   if(Room.receive(m))return
   if(m.type==='folder'&&!initialized){pendingFolder=m;return}

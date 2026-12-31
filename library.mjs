@@ -62,7 +62,7 @@ const attrs='import os,json,sys\n'+
   '  return int(not s.st_file_attributes & 0x406 and (bool(s.st_file_attributes & 16) or s.st_nlink==1))\n'+
   ' except (OSError,ValueError):return 0\n'+
   'print("".join(str(ok(x)) for x in items))'
-function visible(paths){
+export function visible(paths){
   if(!win||!paths.length)return paths.map(()=>true)
   const p=spawnSync(python,['-I','-B','-c',attrs],{cwd:path.dirname(python),shell:false,windowsHide:true,
     input:Buffer.from(JSON.stringify(paths)),encoding:'utf8',timeout:4500,maxBuffer:65536,env:{SystemRoot:process.env.SystemRoot}})
@@ -71,6 +71,8 @@ function visible(paths){
     throw new Error('无法核对 Windows 文件属性。请检查本机 Python 运行环境，或使用原附件按钮。')
   return [...result].map(c=>c==='1')
 }
+
+export {safeName}
 
 function resolveParts(root,rel,dir){
   if(typeof rel!=='string'||rel.length>4096||(!dir&&!permitted.test(rel)))throw unavailable()

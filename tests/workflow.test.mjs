@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {recordedWriter} from './recorded-writer.mjs'
 import assert from 'node:assert/strict'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
@@ -20,6 +21,7 @@ function fixture(t) {
   const dir = mkdtempSync(path.join(base, 'duodesk-flow-'))
   const calls = [], events = [], snapshots = [], sessions = []
   const deps = {
+    executeWriter:recordedWriter,
     detect: () => ({ agy: 'fake-agy', codex: 'fake-codex' }),
     inspectRepo: async cwd => ({ git: true, branch: 'main', root: cwd, dirty: 2, remote: 'org/project' }),
     // The original sequence counts execution reports, not read-only plan or review checks.

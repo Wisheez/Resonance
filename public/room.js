@@ -490,6 +490,7 @@ const Room=(()=>{
    if(key==='insights')return Research.active()?Research.close():Research.open(t?.cwd||selection?.cwd,t)
    if(key==='modes')return Modes.open(t,t?.cwd||selection?.cwd)
    if(key==='compare')return Modes.compare(t)
+   if(key==='workspace'&&t&&!t.standalone)return WorkspaceFiles.open(t.cwd)
    if(key==='library')return Research.files(t?.cwd||selection?.cwd)
    if(key==='handover'){close();if(!busy)return Research.handoff(t);return toast('请等本轮结束。')}
    if(key==='new')return start()
@@ -542,10 +543,11 @@ const Room=(()=>{
    }
    if(key==='more'){
      const items=[sub('teams','团队与权限','sliders'),sub('members','管理讨论成员','plus'),sub('handover','整理阶段交接','bookmark'),sub('settings','讨论设置','code'),sub('stats','用量统计','history'),sub('favorites','本场收藏','bookmark')]
+     if(!busy&&!t.standalone)items.push(sub('workspace','工作区文件与备份','files'))
      if(!busy&&t.state!=='halted'&&!t.standalone)items.push(sub('handoff','转入任务协作','approve'))
      if(!busy&&t.state!=='halted'&&t.standalone)items.push(sub('link','在项目中继续讨论','folder'))
      if(!busy&&t.state!=='archived')items.push(sub('finish','结束并归档','check'))
-     return modal('讨论选项','<div class="r-menu">'+items.join('')+'</div><p>讨论期间只读。需要修改文件时，转入任务协作并单独批准执行。</p>')
+     return modal('讨论选项','<div class="r-menu">'+items.join('')+'</div><p>讨论成员只读。你可在工作区手动编辑文件，或转入任务后批准 AI 在副本中执行，再逐项确认写回。</p>')
    }
    if(key==='favorites'){
      const stars=t.entries.filter(e=>e.star)

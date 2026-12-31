@@ -1,0 +1,113 @@
+/* Native, project-scoped working files and review dialog. */
+#modal:has(#workspacePanel){width:min(1060px,94vw);padding:20px 24px 18px}
+#modal:has(#workspacePanel) .dialogBody{max-height:calc(91vh - 82px);overflow:auto}
+#modal:has(#workspacePanel) footer{display:none}
+#workspacePanel{color:var(--text);font-size:13px}
+#workspacePanel *{box-sizing:border-box;min-width:0}
+#workspacePanel :is(button,input,textarea):focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+#workspacePanel input[type=checkbox]{flex:none;width:15px;height:15px;margin:0 0 0 8px;accent-color:var(--solid);cursor:pointer}
+#workspacePanel button .ic{width:15px;height:15px}
+#workspaceHeader,#workspaceHeader>span,.workspace-tabs,.workspace-top,.workspace-change,.workspace-pages,.workspace-path,.workspace-entry,
+#workspaceStats,#workspaceFooter,#workspaceButtons,.workspace-search{display:flex;align-items:center;gap:8px}
+#workspaceHeader{justify-content:space-between;margin:8px 0 13px;height:34px}
+#workspaceHeader>span{color:var(--sub)}
+#workspaceHeader b,.workspace-path span,.workspace-row:not(:has(span)),.workspace-row>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#workspaceHeader b{font-weight:500}
+#workspaceHeader small{font-size:12.5px;flex:none}
+.workspace-tabs{flex:none;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--wash);gap:2px}
+.workspace-tabs button{padding:5px 13px;font-size:12.5px;color:var(--muted);border-radius:8px}
+.workspace-tabs [aria-pressed=true]{background:var(--elevated);box-shadow:0 1px 3px #0001;color:var(--ink)}
+#workspaceBody{height:clamp(286px,58vh,600px);min-height:0;position:relative}
+.workspace-grid,.workspace-form,.workspace-confirm{height:100%;border:1px solid var(--edge);border-radius:13px;overflow:hidden;background:var(--paper)}
+.workspace-grid{display:grid;grid-template-columns:clamp(206px,29%,310px) minmax(0,1fr)}
+.workspace-list,.workspace-view,.workspace-form,.workspace-confirm{display:flex;flex-direction:column;min-height:0}
+.workspace-list{background:var(--rail);border-right:1px solid var(--edge)}
+.workspace-path{padding:8px 10px 8px 15px;min-height:46px;gap:7px}
+.workspace-path span{flex:1;font-weight:550;font-size:13px}
+.workspace-path button{flex:none;font-size:12px}
+.workspace-path button.subtle{padding:5px}
+.workspace-path .iconButton{width:26px;height:26px}
+.workspace-search{border:1px solid var(--edge);border-radius:9px;background:var(--paper);padding:6px 10px;margin:0 11px 6px;color:var(--muted)}
+.workspace-search .ic{width:14px;height:14px}
+.workspace-search input{flex:1;color:var(--ink);padding:0;line-height:20px}
+#workspacePanel .workspace-search:focus-within{border-color:var(--focus)}
+#workspacePanel .workspace-search input:focus-visible{outline:0}
+.workspace-items,.workspace-scroll,#workspaceLines,.workspace-text{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.workspace-items{padding:5px 7px 12px}
+.workspace-items p{font-size:12px;padding:0 8px;color:var(--muted)}
+#workspacePanel .workspace-row{justify-content:flex-start;text-align:left;padding:9px 10px;width:100%;font-size:13px;font-weight:400;gap:8px;white-space:nowrap}
+#workspacePanel .workspace-row .ic{color:var(--muted)}
+.workspace-row.current,.workspace-change:has(.current){background:var(--active);color:var(--ink)}
+.workspace-row small,.workspace-top small,#workspaceHeader small{font-size:12px;color:var(--muted);font-weight:400}
+.workspace-change{border-radius:8px;gap:2px;margin-bottom:2px}
+.workspace-change:has(button:hover){background:var(--hover)}
+#workspacePanel .workspace-change button{background:none;flex:1}
+.workspace-change small{margin-left:auto;flex:none}
+#workspacePanel .workspace-delete,#workspacePanel .workspace-danger,#workspaceStats b:last-child{color:var(--red)}
+#workspacePanel .workspace-create,#workspaceStats b:first-child{color:var(--green)}
+#workspacePanel .workspace-edit{color:var(--accent)}
+.workspace-row span small{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
+#workspacePanel .workspace-danger{font-size:13px;padding:7px 10px}
+.workspace-view{position:relative;overflow:auto}
+.workspace-top{background:var(--paper);padding:13px 17px;border-bottom:1px solid var(--line);flex:none;gap:5px}
+.workspace-top>div{flex:1}
+.workspace-top b{font-size:14px;font-weight:550;display:block;overflow-wrap:anywhere;white-space:pre-wrap}
+.workspace-top button{font-size:12.5px;flex:none;padding:6px 9px}
+.workspace-blank{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:25px;text-align:center;color:var(--muted);font-size:12.5px;gap:6px}
+.workspace-blank strong{color:var(--text);font-size:15px;font-weight:550}
+.workspace-blank .ic{width:27px;height:27px;margin-bottom:7px}
+#workspacePanel pre.workspace-text,#workspaceText,.workspace-line code,.workspace-fingerprint code{font:13px/1.75 "Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace;background:none;color:var(--ink);white-space:pre-wrap;tab-size:4;overflow-wrap:anywhere;user-select:text}
+#workspacePanel pre.workspace-text{margin:0;padding:17px 20px;border-radius:0}
+.workspace-scroll{padding:5px 19px 14px}
+.workspace-entry{padding:10px 0;overflow-wrap:anywhere;border-bottom:1px solid var(--line);gap:11px}
+.workspace-entry:last-child{border-bottom:0}
+.workspace-entry b{font-size:12px;font-weight:550;flex:none}
+.workspace-entry span{white-space:pre-wrap}
+.workspace-form,.workspace-confirm{padding:20px;gap:13px}
+.workspace-form label{font-size:14px;color:var(--ink);font-weight:550}
+.workspace-form label span{font-size:12px;font-weight:400;color:var(--sub)}
+#workspacePanel #workspaceName{border-radius:10px;border-color:var(--edge);background:var(--wash)}
+#workspaceName[readonly]{color:var(--sub)}
+#workspaceText{flex:1;min-height:90px;background:var(--paper);color:var(--text);width:100%;border:1px solid var(--edge);border-radius:10px;resize:none;padding:13px 16px}
+.workspace-confirm{justify-content:center;gap:9px;padding:clamp(18px,3vw,34px)}
+.workspace-confirm h3{font-size:19px;margin:0}
+.workspace-confirm p{margin:0;font-size:13.5px;line-height:1.7}
+.workspace-confirm .workspace-scroll{flex:0 1 auto;border:1px solid var(--line);padding:5px 15px;margin-top:8px;border-radius:10px;background:var(--rail)}
+.workspace-root{color:var(--muted);white-space:pre-wrap}
+#workspaceStats{flex:none;font-variant-numeric:tabular-nums;gap:12px}
+.workspace-fingerprint{margin:12px 0;background:var(--rail);border:1px solid var(--line);border-radius:10px;padding:12px 16px}
+.workspace-fingerprint code{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+#workspaceLines{padding:10px 0}
+.workspace-line{display:grid;grid-template-columns:40px 40px 27px minmax(0,1fr);align-items:baseline;padding:1px 14px 1px 0}
+.workspace-line span,.workspace-line b{user-select:none;color:var(--muted);font:12px/1.8 Consolas,monospace;text-align:right}
+.workspace-line b{text-align:center}
+.workspace-line code{padding:0;display:block}
+.workspace-line.added{background:var(--green-bg)}
+.workspace-line.removed{background:var(--red-bg)}
+.workspace-line.added b,.workspace-line.added code{color:var(--green)}
+.workspace-line.removed b,.workspace-line.removed code{color:var(--red)}
+.workspace-pages{border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);padding:7px 14px;flex:none;line-height:1.6}
+.workspace-pages .subtle{font-size:12px;padding:3px 6px}
+#workspaceFooter{margin-top:15px;justify-content:space-between;min-height:37px}
+#workspaceButtons{flex:none}
+#workspaceButtons button{padding:8px 15px;font-size:13px}
+#workspaceStatus{font-size:12.5px;color:var(--sub);line-height:1.55}
+#workspaceStatus.error{color:var(--red)}
+@media(max-height:700px){
+  #modal:has(#workspacePanel){padding:13px 18px}
+  #modal:has(#workspacePanel) .dialogBody{max-height:calc(91vh - 65px)}
+  #workspaceHeader{margin:4px 0 9px}
+  #workspaceBody{height:calc(91vh - 177px)}
+  #workspaceFooter{margin-top:10px}
+  .workspace-top{padding:9px 13px}
+}
+@media(max-width:950px){
+  #modal:has(#workspacePanel){padding-inline:16px}
+  #workspacePanel .workspace-top button{padding:6px;font-size:12px}
+  .workspace-top{gap:3px}
+  .workspace-top b{font-size:13px}
+  .workspace-line{grid-template-columns:32px 32px 23px minmax(0,1fr);padding-right:8px}
+  .workspace-line code{font-size:12.5px}
+  #workspaceStatus{font-size:12px}
+  #workspaceButtons button{padding-inline:12px}
+}

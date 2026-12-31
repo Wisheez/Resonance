@@ -70,7 +70,7 @@ const Projects=(()=>{
     const state=invalid?'验收失效':labels[t.state]||'',organised=independent(t)&&g.cwd
     const hint=(organised?'独立讨论 · 仅在此分组显示':'')||state
     const title=esc(t.title)+' · '+esc(hint)+' · '+esc(stamp)
-    const mark=active?'active':(['failed','halted'].includes(t.state)?'interrupted':(t.state==='planned'||t.state==='reviewed')?'decision':'')
+    const mark=active?'active':(['failed','halted'].includes(t.state)?'interrupted':(t.state==='planned'||t.state==='reviewed'||t.state==='preview')?'decision':'')
     return '<div class="thread-row '+(selected?'chosen':'')+' '+mark+(invalid?' review-invalid':'')+'">'+
       '<button class="record '+(selected?'chosen':'')+'" data-open="'+esc(t.id)+'" aria-current="'+selected+'" title="'+title+'">'+
       icon(Session.pinned.has(t.id)?'pin':t.mode==='room'?'chat':'approve')+'<strong>'+esc(t.title)+'</strong><small>'+esc(hint)+'</small><time>'+esc(stamp)+'</time></button>'+
@@ -169,6 +169,7 @@ const Projects=(()=>{
   function menu(g){
     folderMenu=g
     const operations=button('project-research','项目概览与记忆','subtle','book')+
+      button('project-workspace','工作区文件与备份','subtle','files')+
       button('project-files','浏览项目资料','subtle','folder')+
       button('project-new','发起讨论','subtle','compose')+
       button('project-task','新建任务','subtle','task')+
@@ -211,6 +212,7 @@ const Projects=(()=>{
     if(a==='project-more')return menu(g)
     if(menuAction)closeMenu()
     if(a==='project-research')return Research.open(g.cwd,task?.mode==='room'&&keyOf(task.cwd)===g.key?task:null)
+    if(a==='project-workspace')return WorkspaceFiles.open(g.cwd)
     if(a==='project-files')return Research.files(g.cwd)
     if(a==='project-new'||a==='project-task')return inspect(a==='project-task'?'task':'room',g.cwd)
     if(a==='project-rename'){

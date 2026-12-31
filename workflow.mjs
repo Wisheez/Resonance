@@ -1,3 +1,4 @@
+import {FileWorkspace,executeInCopy} from './file-workspace.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { realpathSync, statSync } from 'node:fs'
@@ -128,7 +129,7 @@ function recordReviewEvidence(t,step){
 export function makePrompt(task, phase, background='') {
   const role=roleText(task,phase)
   // Independent assessments in one review cycle should not prime one another.
-  const messages=task.entries.filter(e=>!e.invalidated&&['user','answer','files','warning'].includes(e.kind)&&
+  const messages=task.entries.filter(e=>!e.invalidated&&!e.previewOnly&&['user','answer','files','warning'].includes(e.kind)&&
     !(phase==='review'&&e.round===task.round&&(e.phase==='review'||e.reviewWarning)))
   const head=[
     '这是 Resonance 协作台内的一次独立调用。只回答本阶段。使用中文和清晰的小标题，说明公开的判断依据、操作与结果，无需内部推理。',
@@ -160,9 +161,10 @@ export function makePrompt(task, phase, background='') {
 export class Workspace {
   constructor(file, send, deps={}) {
     this.send=send
+    this.files=new FileWorkspace(this,file,directory)
     this.providers=deps.providers??new ProviderRegistry(file)
     const cli=deps.runAgent||runAgent
-    this.api={detect,inspectRepo,snapshot,changes,...deps,
+    this.api={detect,inspectRepo,snapshot,changes,executeWriter:executeInCopy,...deps,
       runAgent:args=>isProviderId(args.agent)?this.providers.run(args):cli(args)}
     this.modelRequests=new Map()
     this.db=new DatabaseSync(file)
@@ -219,11 +221,30 @@ export class Workspace {
   }
   openItem(id){
     if(typeof id==='string'&&id.startsWith('room:'))return this.rooms.notify(this.rooms.read(id),true)
-    this.notify(this.read(id),true)
+    const item=this.read(id)
+    if(item.state==='preview'){
+      try{this.files.recover(item)}catch{/* Offline or moved projects can still display their history. */}
+    }
+    this.notify(item,true)
   }
   async handle(m) {
     try {
       check(m && typeof m==='object','无法识别此操作。')
+      if(this.fileBusy&&m.type==='checkClients')return
+      check(!this.fileBusy,'文件操作正在进行，请稍后重试。')
+      if(m.type==='workspace'){
+        check(!this.active,'任务运行期间请勿操作文件。')
+        this.fileBusy=true
+        const writing=['apply','discard'].includes(m.action)
+        if(writing)this.send({type:'busy',value:true})
+        let review
+        try{review=await this.files.handle(m)}finally{
+          this.fileBusy=false
+          if(writing&&!review)this.send({type:'busy',value:false})
+        }
+        if(review)return await this.run(review)
+        return
+      }
       if(m.type==='ready') {
         const tasks=[...this.list(),...this.rooms.list()].sort((a,b)=>b.updated-a.updated)
         this.send({type:'init',tasks,...this.clientStatus(),busy:this.active?.id||null})
@@ -335,7 +356,7 @@ export class Workspace {
         this.add(t,'me','user','任务目标',goal)
       } else {
         t=this.read(m.id)
-        check((t.flowVersion??1)===(t.taskTeam?2:1),'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
+        check([t.taskTeam?2:1,t.taskTeam?4:3].includes(t.flowVersion??1),'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
         check(m.rev===t.rev,'状态已变化，请查看最新记录再操作。')
         const note=userText(m.text??'',2400)
         const waiting=['planned','reviewed'].includes(t.state)
@@ -369,11 +390,13 @@ export class Workspace {
           if(fix) t.round++
           this.add(t,'me','user',fix?'批准修改并复验':'批准执行',note||(fix?'仅修复验收指出且与原目标有关的问题，修复后复验。':'按讨论方案执行，完成后自动验收。'))
           t.state='execute'
+          t.flowVersion=t.taskTeam?4:3
         } else if(m.type==='retry' && recoverable && running(t.retry)) {
           if(t.retry==='execute') check(m.confirmed===true,'需重新批准执行。')
           const consultant=isProviderId(taskActor(t,t.retry))
           if(consultant)check(m.consultationConfirmed===true,'请先核对未完成的文字顾问及原始任务目标。')
           t.state=t.retry
+          if(t.state==='execute')t.flowVersion=t.taskTeam?4:3
           this.add(t,'me','user','重试 · '+(consultant?'文字顾问':phases[t.state].name),note||'仅重试中断的步骤，先核对已有进度。')
         } else if(m.type==='review' && (t.state==='reviewed'||(recoverable&&(t.retry==='execute'||t.reviewInvalid)))) {
           t.round++
@@ -446,7 +469,7 @@ export class Workspace {
       while(running(t.state)){
         const phase=t.state
         const agent=taskActor(t,phase),consultant=isProviderId(agent)
-        const name=consultant?'文字顾问':phases[phase].name
+        const name=consultant?'文字顾问':phase==='execute'?'副本执行':phases[phase].name
         const step={phase,items:[]}
         this.add(t,agent,'activity',name,'',{step})
         this.save(t,first)
@@ -480,8 +503,7 @@ export class Workspace {
           request={agent,phase,cwd:t.cwd,prompt:makePrompt(t,phase,background),signal}
           if(phase==='execute')request.execution={approved:true,executor:team.executor,root:t.cwd}
         }
-        const invoke=()=>this.api.runAgent({...request,
-          onEvent:event=>{
+        request.onEvent=event=>{
             if(signal.aborted || t.state!==phase) return
             if(phase==='review'&&event.evidence===true&&typeof event.readPath==='string'&&event.readPath){
               const file=redact(event.readPath)
@@ -492,10 +514,14 @@ export class Workspace {
             if(!s || step.items.at(-1)?.text===s) return
             step.items.push({at:now(),kind:event.kind,text:s})
             this.save(t)
-          }
-        })
-        let text
-        try{text=await invoke()}
+        }
+        let text,batch
+        try{
+          if(phase==='execute'){
+            batch=await this.api.executeWriter(request,this.api.runAgent,this.files.store,()=>{before=null})
+            text=batch.text
+          }else text=await this.api.runAgent(request)
+        }
         finally{
           // A stop or a failed call must also invalidate earlier opinions
           // when the workspace changed while this reviewer was active.
@@ -505,6 +531,15 @@ export class Workspace {
         check(typeof text==='string'&&text.trim(),'客户端没有返回完整回答。')
         const answer=redact(text).trim()
         this.add(t,agent,'answer',name,answer,{phase:consultant?'consult':phase,...(phase==='review'?{reviewVerified:true}:{})})
+        if(phase==='execute'&&batch.changes.length){
+          before=null
+          t.entries.at(-1).previewOnly=true
+          const skipped=batch.skipped?' 有 '+batch.skipped+' 项未复制到副本。':''
+          this.add(t,'system','warning','待确认变更','副本生成了 '+batch.changes.length+' 项候选变更，写回范围以你的确认记录为准。'+skipped,{previewOnly:true})
+          this.files.queue(t,batch.changes,batch.skipped)
+          this.send({type:'focus'})
+          return
+        }
         if(consultant){
           t.consultIndex++
           this.save(t)
@@ -515,7 +550,8 @@ export class Workspace {
           t.state='review'
           // Never recover from a crash during the diff with the plan's
           // pre-write approval standing in for a post-write baseline.
-          t.approval=null
+          if(before)t.approval=null
+          else this.add(t,'system','files','副本执行结果','没有可写回的文件变更。'+(batch.skipped?'有 '+batch.skipped+' 项未复制。':''),{files:[]})
           this.persist(t)
         }
         await report()
@@ -544,7 +580,7 @@ export class Workspace {
       const note=signal.aborted?'已按你的要求停止。':redact(e.message)
       const interrupted=taskActor(t,t.retry)
       const action=isProviderId(interrupted)?'文字顾问':phases[t.retry].name
-      this.add(t,'system','warning',action+(signal.aborted?'已停止':'未完成'),note+(t.retry==='execute'?' 可能已有部分文件改动，重试前请核对。':''),{reviewWarning:t.retry==='review'})
+      this.add(t,'system','warning',action+(signal.aborted?'已停止':'未完成'),note+(t.retry==='execute'?' 未应用副本中的改动。重试前仍请核对原项目是否有其他变化。':''),{reviewWarning:t.retry==='review'})
     }finally{
       this.active=null
       this.send({type:'busy',value:false})
@@ -554,6 +590,7 @@ export class Workspace {
   }
   close(){
     for(const ctl of this.modelRequests.values())ctl.abort()
+    this.files.close()
     this.providers.close?.()
     this.rooms.close();this.db.close()
   }

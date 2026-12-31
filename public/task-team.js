@@ -44,8 +44,8 @@ const TaskTeam=(()=>{
     return labels[t.state]
   }
   function writerNote(id){
-    return id==='codex'?'Codex 获批后可以编辑项目文件、运行命令。':
-      label(id)+' 获批后仅可编辑项目文件，不运行命令。需要运行程序的验证仍待核对。'
+    return id==='codex'?'Codex 获批后可在工作副本中编辑文件、运行命令。':
+      label(id)+' 获批后仅可编辑副本文件，不运行命令。需要运行程序的验证仍待核对。'
   }
   function refresh(){
     const {planner,executor,reviewers,consultants}=roles()
@@ -214,14 +214,14 @@ const TaskTeam=(()=>{
   function approve(t,a,data,go){
     const team=roles(t)
     const warning=a==='retry'?'上次可能已经修改文件，请先核对现有结果。':''
-    modal('允许 '+label(team.executor,t)+' 修改这个项目？',
+    modal('允许 '+label(team.executor,t)+' 修改工作副本？',
       '<p class="pathname">'+esc(t.cwd)+'</p><p>'+esc(repoLabel(t.repo))+'</p>'+describe(t)+
-      '<p>'+warning+esc(writerNote(team.executor))+' 仅批准本轮，执行后由 '+esc(namesOf(team.reviewers,t))+' 验收。</p>'+
+      '<p>'+warning+esc(writerNote(team.executor))+' 本次会复制受支持的本地文件，排除隐藏项和部分不支持的资料。请核对项目范围。你确认并应用所选变更后，才会在原项目由 '+esc(namesOf(team.reviewers,t))+' 验收。</p>'+
       (data.text?'<p>补充要求　'+esc(data.text)+'</p>':''),()=>{
         if(task?.id!==t.id||task.rev!==t.rev||busy||offline)return toast('任务状态已变化，请重新核对。')
         data.confirmed=true
         go()
-      },'批准本次执行')
+      },'批准副本执行')
   }
   function recheck(t,go){
     if(!t.approval)return toast('缺少执行后的版本记录，请重新规划。')

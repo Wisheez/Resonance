@@ -4,6 +4,7 @@ const path=require('path')
 const fs=require('fs')
 const {strict:assert}=require('assert')
 ;(async()=>{
+ const project=fs.mkdtempSync(path.join(fs.realpathSync.native(require('node:os').tmpdir()),'rs-legacy-'))
  const browser=await chromium.launch({executablePath:edgeExecutable,headless:true})
  try {
  const page=await browser.newPage({viewport:{width:1280,height:820}})
@@ -61,7 +62,7 @@ const {strict:assert}=require('assert')
    detect:()=>({agy:'mock',codex:'mock'}),inspectRepo:async()=>({git:false}),snapshot:async()=>({}),
    changes:()=>({summary:'没有额外路径',files:[]}),runAgent:async a=>{a.onEvent({kind:'activity',text:'合成测试',evidence:true});return '合成测试答复'}
  })
- await desk.handle({type:'create',text:'测试原任务审批与验收',path:path.resolve('tests')})
+ await desk.handle({type:'create',text:'测试原任务审批与验收',path:project})
  await desk.handle({type:'execute',id:task.id,rev:task.rev,confirmed:true})
  assert.equal(task.state,'reviewed')
  desk.close()
@@ -75,7 +76,7 @@ const {strict:assert}=require('assert')
  await show()
  await shot('planned')
  await action('execute')
- assert.equal((await last()).type,'create')
+ assert.equal(await page.evaluate(()=>window.posts.some(m=>m.type==='execute')),false)
  await action('dismiss')
  await action('execute')
  await action('accept')
@@ -110,5 +111,5 @@ const {strict:assert}=require('assert')
  await action('accept')
  assert(!errors.length,JSON.stringify(errors))
  console.log('Passed UI checks · folder, discussion, cancel/approve, stop, history, export, guide, untrusted HTML')
- } finally{await browser.close()}
+ } finally{await browser.close();fs.rmdirSync(project)}
 })().catch(e=>{console.error(e);process.exitCode=1})
