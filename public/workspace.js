@@ -286,11 +286,17 @@ const WorkspaceFiles=(()=>{
     if(s.op==='undo')return history(s)
     loadFiles(s,s.dir)
   }
+  function dispose(s){
+    s.controller.abort()
+    s.panel.onchange=null
+    s.panel.replaceChildren()
+    if(active===s)active=null
+  }
   function finish(s){
+    if(active!==s)return
     $('modal').close()
     dialogAction=null
-    s.panel.replaceChildren()
-    active=null
+    dispose(s)
   }
   function leave(s,exit){
     if(s.locked)return
@@ -374,14 +380,17 @@ const WorkspaceFiles=(()=>{
     if(!cwd)return toast('请先选择项目。')
     if(busy)return toast('请等待本轮操作结束。')
     if(t&&(t.state!=='preview'||!t.preview))return toast('当前没有待审变更。')
-    const s={cwd,ai:t,dir:'',locked:false}
+    if(active)dispose(active)
+    const s={cwd,ai:t,dir:'',locked:false,controller:new AbortController()}
     modal(t?'任务变更预览':'工作区文件','<div id="workspacePanel"><div id="workspaceHeader"></div><div id="workspaceBody"></div>'+
       '<div id="workspaceFooter"><span id="workspaceStatus" role="status"></span><div id="workspaceButtons"></div></div></div>',null,'关闭')
     active=s;s.panel=$('workspacePanel')
-    const dialog=$('modal'),controller=new AbortController(),options={signal:controller.signal}
+    const dialog=$('modal'),options={signal:s.controller.signal}
     const close=()=>s.page==='abandon'?s.returnTo():leave(s,()=>finish(s))
     dialog.addEventListener('cancel',e=>{if(visible(s)){e.preventDefault();close()}},options)
-    dialog.addEventListener('close',()=>{if(!dialog.open&&active===s){active=null;s.panel.replaceChildren()}controller.abort()},{once:true})
+    // The shared dialog may have reopened before a previous close is dispatched.
+    // Keep this session's listeners until its own panel is no longer visible.
+    dialog.addEventListener('close',()=>{if(!visible(s))dispose(s)},options)
     dialog.addEventListener('click',e=>{
       const b=e.target.closest('button')
       if(!b||!visible(s))return
