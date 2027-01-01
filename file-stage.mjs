@@ -28,6 +28,21 @@ function inside(root,target){
   return !path.isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+path.sep)
 }
 
+// A Windows client helper can retain its working directory after exiting.
+// Never replay the tree walk: later contents no longer belong to this run.
+function removeEmptyRoot(cwd,id,attempt=0){
+  try{
+    if(projectIdentity(cwd)!==id||fs.readdirSync(cwd).length)return false
+    fs.rmdirSync(cwd)
+    return true
+  }catch(e){
+    if(attempt<16&&['EBUSY','EPERM','EACCES'].includes(e.code)){
+      setTimeout(()=>removeEmptyRoot(cwd,id,attempt+1),Math.min(300000,1000*2**attempt)).unref()
+    }
+    return false
+  }
+}
+
 // Never follow a reparse target during cleanup or remove a substituted root.
 function cleanup(temp,cwd,id){
   if(!id)return false
@@ -45,10 +60,10 @@ function cleanup(temp,cwd,id){
           else fs.unlinkSync(child)
         }
       }finally{entries.closeSync()}
-      fs.rmdirSync(dir)
+      if(dir!==cwd)fs.rmdirSync(dir)
     }
     remove(cwd)
-    return true
+    return removeEmptyRoot(cwd,id)
   }catch{return false}
 }
 

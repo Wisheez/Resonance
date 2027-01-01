@@ -70,7 +70,7 @@ const Projects=(()=>{
     const state=invalid?'验收失效':labels[t.state]||'',organised=independent(t)&&g.cwd
     const hint=(organised?'独立讨论 · 仅在此分组显示':'')||state
     const title=esc(t.title)+' · '+esc(hint)+' · '+esc(stamp)
-    const mark=active?'active':(['failed','halted'].includes(t.state)?'interrupted':(t.state==='planned'||t.state==='reviewed'||t.state==='preview')?'decision':'')
+    const mark=active?'active':(['failed','halted'].includes(t.state)?'interrupted':(t.state==='planned'||t.state==='reviewed'||t.state==='preview'||t.state==='parallelPlan'||t.state==='parallelResults')?'decision':'')
     return '<div class="thread-row '+(selected?'chosen':'')+' '+mark+(invalid?' review-invalid':'')+'">'+
       '<button class="record '+(selected?'chosen':'')+'" data-open="'+esc(t.id)+'" aria-current="'+selected+'" title="'+title+'">'+
       icon(Session.pinned.has(t.id)?'pin':t.mode==='room'?'chat':'approve')+'<strong>'+esc(t.title)+'</strong><small>'+esc(hint)+'</small><time>'+esc(stamp)+'</time></button>'+

@@ -46,7 +46,19 @@ node --no-warnings tests/workspace-flow-ui.cjs
 - The manual editor is limited to 1 MiB. File operations allow up to 8 MiB per file and batches of 100 paths with at most 32 MiB of combined original and proposed content. Keep the UI, host checks and documentation aligned.
 - Verify an execution attempt uses a different root and rewrites paths in the prompt. Stop before application, restart with a queued preview, select a subset, and verify only applied paths enter the review manifest. Check that cancellation and discard do not create a new write approval. The working copy is not an operating-system sandbox.
 
-## Testing task teams
+## Testing parallel tasks locally
+
+The offline parallel task tests use simulated CLIs, disposable projects, a local SQLite database and isolated Edge pages. Run these checks after the offline build with the existing test dependencies in place. No model sign-in or release step is needed.
+
+```powershell
+node --no-warnings --test "tests/parallel*.test.mjs"
+node --no-warnings tests/parallel-ui.cjs
+node --no-warnings tests/parallel-flow-ui.cjs
+```
+
+Check that the workers overlap in different copies. Test a stopped worker alongside a successful one, a failed save, and recovery after restart. No planner response or retry can authorize a writeback. Check conflicting versions and skipped paths, reviewer independence, stale baselines and a full batch undo. Retain the standard task checks below.
+
+## Testing standard task teams
 
 Run the role and adapter checks from a Windows checkout. They use synthetic fixtures and mock client processes.
 
@@ -78,6 +90,7 @@ When anonymous GitHub API requests are rate limited, maintainers can pass a Powe
 
 ## Architecture
 
+- `parallel.mjs` coordinates planning and task state. `parallel-runner.mjs` runs workers, `parallel-files.mjs` tracks candidate versions and conflicts, and `parallel-review.mjs` routes reviews. `public/parallel.js` presents the board and file choices. Final application and undo reuse the workspace file controls.
 - `Host.cs` hosts WebView2, native file pickers and the process bridge. `engine.mjs` handles line-delimited messages using the bundled Node runtime.
 - `public/task-team.js` collects assignments and consent. `task-team.mjs` validates the stored roster and resolves the current participant. `workflow.mjs` gates execution and tracks consultant and reviewer progress. `rooms.mjs`, `discussion.mjs`, `modes.mjs` and `knowledge.mjs` control rounds, context and project memory.
 - `adapters.mjs` launches the local CLIs. `library.mjs`, `materials.mjs`, `office.mjs` and `pdf-preview.mjs` limit file access and previews.

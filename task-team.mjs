@@ -20,6 +20,11 @@ export function validateTeam(team){
 }
 
 export function taskRoles(t){
+  if(t.parallel){
+    const reviewers=t.parallel.review?.order
+    check(t.flowVersion===5&&selection(reviewers,cli,1,3),'并行验收分工不完整。')
+    return {planner:t.parallel.planner,executor:null,reviewers,consultants:[]}
+  }
   if(Object.hasOwn(t,'taskTeam'))return validateTeam(t.taskTeam)
   const advisor=t.advisor==='claude'?'claude':'agy'
   return {planner:advisor,executor:'codex',reviewers:[advisor],consultants:[]}

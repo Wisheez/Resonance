@@ -1,3 +1,5 @@
+import {ParallelCoordinator} from './parallel.mjs'
+import {assignedPaths,parallelReviewPrompt} from './parallel-review.mjs'
 import {FileWorkspace,executeInCopy} from './file-workspace.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +14,7 @@ import { library,gitOverview } from './library.mjs'
 import { catalog } from './catalog.mjs'
 import { agentIds, checkedMembers, isProviderId } from './modes.mjs'
 import { ProviderRegistry } from './providers.mjs'
-import { checkedAccess } from './access.mjs'
+import { checkedAccess,discussionDirectory } from './access.mjs'
 import { people,scrubApiText } from './discussion.mjs'
 import {initialRoles,roleText,taskActor,taskRoles} from './task-team.mjs'
 
@@ -82,6 +84,7 @@ function invalidateReview(t,message){
 
 const pathKey=name=>process.platform==='win32'?name.replaceAll('\\','/').toLowerCase():name
 function reviewScope(t){
+  if(t.parallel)return {files:assignedPaths(t),omitted:0}
   // A stopped writer can leave changes behind. A successful retry may only
   // modify a subset, so keep every report from that execution round.
   const latest=t.entries.findLast(e=>e.kind==='files')
@@ -115,6 +118,7 @@ function reviewManifest(task,budget){
 }
 function recordReviewEvidence(t,step){
   const {files,omitted}=reviewScope(t)
+  if(t.parallel&&!files.length){step.textOnly=true;return}
   const observed=new Set((step.readFiles||[]).map(pathKey))
   const missing=files.filter(f=>!f.deleted&&!observed.has(pathKey(f.name)))
   step.evidence=observed.size>0&&!missing.length&&!omitted
@@ -127,6 +131,10 @@ function recordReviewEvidence(t,step){
 }
 
 export function makePrompt(task, phase, background='') {
+  if(task.parallel){
+    check(phase==='review','并行执行必须逐项批准。')
+    return parallelReviewPrompt(task,background)
+  }
   const role=roleText(task,phase)
   // Independent assessments in one review cycle should not prime one another.
   const messages=task.entries.filter(e=>!e.invalidated&&!e.previewOnly&&['user','answer','files','warning'].includes(e.kind)&&
@@ -173,6 +181,8 @@ export class Workspace {
     this.get=this.db.prepare('SELECT data FROM tasks WHERE id=?')
     this.active=null
     this.rooms=new Rooms(this,file,directory)
+    this.parallel=new ParallelCoordinator(this,directory)
+    this.parallel.recover()
     for(const {data} of this.db.prepare("SELECT data FROM tasks WHERE json_extract(data,'$.state') IN ('proposal','response','execute','review')").all()){
       const t=JSON.parse(data)
       t.retry=t.state
@@ -185,16 +195,21 @@ export class Workspace {
     check(typeof id==='string','任务编号无效。')
     const row=this.get.get(id)
     check(row,'未找到该任务。')
-    return JSON.parse(row.data)
+    const t=JSON.parse(row.data)
+    if(t.state==='parallelPreview'&&t.flowVersion===5&&t.parallel)t.state='preview'
+    return t
   }
   list() {
     return this.db.prepare("SELECT id,updated,json_extract(data,'$.title') title,json_extract(data,'$.state') state,json_extract(data,'$.cwd') cwd,json_extract(data,'$.round') round,json_extract(data,'$.reviewInvalid') reviewInvalid FROM tasks ORDER BY updated DESC,rowid DESC").all()
-      .map(row=>({...row,reviewInvalid:!!row.reviewInvalid}))
+      .map(row=>({...row,state:row.state==='parallelPreview'?'preview':row.state,reviewInvalid:!!row.reviewInvalid}))
   }
   persist(t) {
     t.updated=now()
     t.rev++
-    this.write.run(t.id,t.updated,JSON.stringify(t))
+    // Older versions understand "preview" and could apply it as a serial
+    // task. Give parallel proposals a distinct on-disk state for rollback.
+    const stored=t.parallel&&t.state==='preview'?{...t,state:'parallelPreview'}:t
+    this.write.run(t.id,t.updated,JSON.stringify(stored))
   }
   notify(t,select=false) {
     this.send({type:'task',task:t,select,busy:this.active?.id||null})
@@ -232,6 +247,7 @@ export class Workspace {
       check(m && typeof m==='object','无法识别此操作。')
       if(this.fileBusy&&m.type==='checkClients')return
       check(!this.fileBusy,'文件操作正在进行，请稍后重试。')
+      if(m.type==='parallel')return await this.parallel.handle(m)
       if(m.type==='workspace'){
         check(!this.active,'任务运行期间请勿操作文件。')
         this.fileBusy=true
@@ -356,7 +372,10 @@ export class Workspace {
         this.add(t,'me','user','任务目标',goal)
       } else {
         t=this.read(m.id)
-        check([t.taskTeam?2:1,t.taskTeam?4:3].includes(t.flowVersion??1),'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
+        if(t.parallel){
+          check(t.flowVersion===5&&t.parallel.review?.order?.length>0&&
+            (m.type==='review'||m.type==='retry'&&t.retry==='review'),'请从并行任务看板核对分工和结果。')
+        }else check([t.taskTeam?2:1,t.taskTeam?4:3].includes(t.flowVersion??1),'此任务使用新版分工，仅供查看。请更新 Resonance 后继续。')
         check(m.rev===t.rev,'状态已变化，请查看最新记录再操作。')
         const note=userText(m.text??'',2400)
         const waiting=['planned','reviewed'].includes(t.state)
@@ -413,6 +432,7 @@ export class Workspace {
     }
   }
   async run(t) {
+    if(t.parallel)check(t.state==='review'&&t.flowVersion===5,'并行任务只能从看板调度。')
     const team=taskRoles(t)
     const approved=t.approval
     const ctl=new AbortController()
@@ -520,6 +540,13 @@ export class Workspace {
           if(phase==='execute'){
             batch=await this.api.executeWriter(request,this.api.runAgent,this.files.store,()=>{before=null})
             text=batch.text
+          }else if(phase==='review'&&t.parallel&&!assignedPaths(t).length){
+            // Text-only review uses the no-tools transport and an empty folder.
+            const temp=discussionDirectory(t.cwd,privateAccess)
+            try{
+              text=await this.api.runAgent({...request,phase:'round',cwd:temp.cwd,access:privateAccess,
+                prompt:scrubApiText(request.prompt,{cwd:t.cwd},[])})
+            }finally{temp.close()}
           }else text=await this.api.runAgent(request)
         }
         finally{

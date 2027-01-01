@@ -1,7 +1,7 @@
 {
   "name": "resonance-desktop",
-  "version": "4.4.0",
-  "description": "Windows desktop workspace for human-led discussions, approved tasks and independent reviews",
+  "version": "4.5.0",
+  "description": "Windows desktop workspace for moderated discussions, parallel tasks and reviewed file changes",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -13,7 +13,7 @@
   },
   "scripts": {
     "test": "node --no-warnings --test \"tests/*.test.mjs\"",
-    "test:ui": "node --no-warnings tests/ui.cjs && node --no-warnings tests/legacy-ui.cjs && node --no-warnings tests/projects-ui.cjs && node --no-warnings tests/research-ui.cjs && node --no-warnings tests/rich-ui.cjs && node --no-warnings tests/library-ui.cjs && node --no-warnings tests/modes-ui.cjs && node --no-warnings tests/updates-ui.cjs && node --no-warnings tests/members-ui.cjs && node --no-warnings tests/teams-ui.cjs && node --no-warnings tests/scope-ui.cjs && node --no-warnings tests/provider-teams-ui.cjs && node --no-warnings tests/providers-ui.cjs && node --no-warnings tests/draft-guards-ui.cjs && node --no-warnings tests/task-team-ui.cjs && node --no-warnings tests/review-ui.cjs && node --no-warnings tests/workspace-ui.cjs && node --no-warnings tests/workspace-flow-ui.cjs"
+    "test:ui": "node --no-warnings tests/ui.cjs && node --no-warnings tests/legacy-ui.cjs && node --no-warnings tests/projects-ui.cjs && node --no-warnings tests/research-ui.cjs && node --no-warnings tests/rich-ui.cjs && node --no-warnings tests/library-ui.cjs && node --no-warnings tests/modes-ui.cjs && node --no-warnings tests/updates-ui.cjs && node --no-warnings tests/members-ui.cjs && node --no-warnings tests/teams-ui.cjs && node --no-warnings tests/scope-ui.cjs && node --no-warnings tests/provider-teams-ui.cjs && node --no-warnings tests/providers-ui.cjs && node --no-warnings tests/draft-guards-ui.cjs && node --no-warnings tests/task-team-ui.cjs && node --no-warnings tests/review-ui.cjs && node --no-warnings tests/workspace-ui.cjs && node --no-warnings tests/workspace-flow-ui.cjs && node --no-warnings tests/parallel-ui.cjs && node --no-warnings tests/parallel-flow-ui.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

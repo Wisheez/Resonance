@@ -190,3 +190,38 @@ test('cancel after generation leaves no application and only removes the tempora
   assert.deepEqual(fs.readdirSync(tempRoot),[])
   assert.equal(fs.readFileSync(current,'utf8'),'still here')
 })
+
+test('a busy empty stage is retried without deleting a replacement or any later content',async t=>{
+  const {project,write,stage}=fixture(t)
+  write(project,'original.txt','control')
+  const [busy,replaced,refilled,held]=await Promise.all([stage(),stage(),stage(),stage()])
+  const roots=new Set([busy.cwd,replaced.cwd,refilled.cwd,held.cwd])
+  const remove=fs.rmdirSync
+  let attempts=0
+  t.mock.timers.enable({apis:['setTimeout']})
+  const lock=t.mock.method(fs,'rmdirSync',function(dir,...args){
+    if(roots.has(dir)){
+      attempts++
+      throw Object.assign(new Error('temporary working directory in use'),{code:'EBUSY'})
+    }
+    return remove(dir,...args)
+  })
+  for(const copy of [busy,replaced,refilled,held]){
+    assert.equal(copy.close(),false)
+    assert.equal(copy.close(),false)
+    assert.deepEqual(fs.readdirSync(copy.cwd),[])
+  }
+  assert.equal(attempts,4)
+  fs.renameSync(replaced.cwd,replaced.cwd+'-detached')
+  fs.mkdirSync(replaced.cwd)
+  const added=write(refilled.cwd,'later.txt','keep')
+  for(const copy of [busy,replaced,refilled])roots.delete(copy.cwd)
+  for(let i=0;i<100;i++)t.mock.timers.tick(3600_000)
+  lock.mock.restore()
+  assert(!fs.existsSync(busy.cwd))
+  assert(fs.existsSync(replaced.cwd)&&fs.existsSync(replaced.cwd+'-detached'))
+  assert.equal(fs.readFileSync(added,'utf8'),'keep')
+  assert(attempts>4&&attempts<100)
+  assert(fs.existsSync(held.cwd))
+  assert.equal(fs.readFileSync(path.join(project,'original.txt'),'utf8'),'control')
+})

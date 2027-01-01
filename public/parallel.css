@@ -1,0 +1,112 @@
+/* Parallel tasks use the existing composer, thread and confirmation surfaces. */
+#taskTeamControls [data-action=parallel-new] {padding:7px 11px;border-radius:18px;border:1px solid var(--edge);font-size:13px;color:var(--text)}
+#modal:has(#parallelForm) {width:min(94vw,680px)}
+#modal:has(#parallelMerge) {width:min(94vw,1030px)}
+#modal:has(:is(#parallelForm,#parallelMerge)) .dialogBody {max-height:min(74vh,calc(92vh - 147px))}
+#parallelForm,#parallelMerge,#parallelBoard {color:var(--text);font-size:13px;min-width:0}
+#parallelForm *,#parallelMerge *,#parallelBoard * {min-width:0}
+.parallel-context,.parallel-title,.parallel-switch,.parallel-switch label,.parallel-worker,.parallel-reviewer,
+.parallel-line,.parallel-line>b,.parallel-actions,.parallel-summary,.parallel-stats,.parallel-rows>div,
+#parallelVariants>div,#parallelPick,.parallel-pager {display:flex;align-items:center;gap:9px}
+.parallel-context {font-size:12px;color:var(--muted);margin:5px 0 14px}
+.parallel-context span,.parallel-rows b,.parallel-line>b {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.parallel-field {display:block;font-size:13px;font-weight:550;color:var(--text)}
+#parallelForm textarea,#parallelRetry {border:1px solid var(--edge);border-radius:8px;background:var(--paper);font:inherit;color:var(--text);font-weight:400;line-height:1.5;padding:7px 10px;min-height:52px;resize:vertical}
+#parallelForm textarea:focus,#parallelRetry:focus {outline:1px solid var(--focus);outline-offset:-1px}
+#parallelRetry,#parallelGoal {margin-top:6px}
+#parallelForm .parallel-switch {gap:6px;margin:14px 0 9px;min-height:34px;flex-wrap:wrap}
+.parallel-switch button {padding:6px 12px;font-size:13px;color:var(--sub);background:var(--wash)}
+.parallel-switch button[aria-pressed=true] {color:var(--on-solid);background:var(--solid)}
+.parallel-switch label {margin-left:auto;gap:8px}
+.parallel-switch select,.parallel-reviewer select {background:var(--wash);padding:5px 8px;max-width:176px;font-size:13px}
+.parallel-title {justify-content:space-between;font-size:15px;font-weight:600;margin:10px 0}
+.parallel-title>span {font-size:12.5px;color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.parallel-assignment {display:grid;grid-template-columns:1fr auto;gap:7px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.parallel-worker {cursor:pointer;font-weight:550;gap:8px}
+.parallel-worker input,.parallel-share input {width:16px;height:16px;accent-color:var(--solid);cursor:pointer}
+.parallel-worker input {margin:0 2px 0 0}
+.parallel-worker input:focus-visible,.parallel-share input:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
+.parallel-worker .ava,.parallel-line .ava {width:23px;height:23px}
+.parallel-assignment textarea {grid-column:1/-1}
+.parallel-reviewer {font-size:12px;color:var(--muted)}
+#parallelForm .parallel-share {margin-top:9px;font-size:13px;line-height:1.5}
+#parallelInfo,.parallel-note,#parallelNotice,#parallelIssue,.parallel-notice {font-size:12.5px;line-height:1.65;color:var(--muted);margin:8px 0 0;overflow-wrap:anywhere}
+#parallelIssue,.parallel-notice,.parallel-warn,#parallelNotice.parallel-warn {color:var(--amber)}
+#parallelIssue:empty {display:none}
+#parallelBoard {margin:0 0 28px;padding-bottom:7px;border-bottom:1px solid var(--line)}
+#parallelBoard>.parallel-title {font-size:17px;margin-top:0}
+.parallel-goal {color:var(--sub);line-height:1.65;white-space:pre-wrap;overflow:auto;max-height:96px;overflow-wrap:anywhere;margin:0 0 13px;font-size:14px}
+.parallel-job {padding:11px 0;border-top:1px solid var(--line)}
+.parallel-line {min-height:33px;gap:12px}
+.parallel-line>b {font-size:14px;font-weight:550}
+.parallel-phase,.parallel-file-count,.parallel-meta {color:var(--muted);font-size:12px}
+.parallel-phase {font-weight:500}
+[data-p-state="running"] .parallel-phase {color:var(--accent)}
+[data-p-state="failed"] .parallel-phase {color:var(--red)}
+[data-p-state="done"] .parallel-phase {color:var(--green)}
+[data-p-state="stopped"] .parallel-phase {color:var(--amber)}
+.parallel-actions {margin-left:auto;gap:4px}
+.parallel-actions button {padding:5px 11px;font-size:12.5px}
+.parallel-meta,.parallel-description,.parallel-message {margin:4px 0 4px 32px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
+.parallel-description {font-size:14px;max-height:104px;overflow:auto}
+.parallel-message {font-size:13px;color:var(--amber);max-height:74px;overflow:auto}
+[data-p-state=running] .parallel-message {color:var(--accent)}
+.parallel-job details {margin:4px 0 0 32px}
+.parallel-job summary {font-size:12px;min-height:24px;gap:4px}
+.parallel-job details[open] .ic {transform:rotate(90deg)}
+.parallel-job details .body {font-size:14px}
+.parallel-summary {padding:10px 0 6px;gap:16px;border-top:1px solid var(--line);color:var(--sub);flex-wrap:wrap}
+.parallel-summary b {color:var(--ink);font-weight:550}
+.parallel-controls {flex-wrap:wrap}
+.parallel-controls button {font-size:13px;padding:8px 11px}
+.parallel-rows {max-height:38vh;overflow:auto;margin-top:12px}
+.parallel-rows>div {border-top:1px solid var(--line);padding:8px 0;font-size:13px}
+.parallel-rows b {flex:1;font-weight:500;color:var(--text)}
+.parallel-rows small {color:var(--muted);font-size:12px}
+.parallel-stats {justify-content:space-between;margin-bottom:9px;color:var(--sub)}
+.parallel-stats b {font-weight:550;color:var(--ink)}
+.parallel-grid {height:clamp(282px,53vh,540px);display:grid;grid-template-columns:clamp(185px,26%,277px) minmax(0,1fr);border:1px solid var(--line);border-radius:10px;background:var(--paper);overflow:hidden}
+#parallelPaths {background:var(--rail);overflow:auto;padding:8px;border-right:1px solid var(--line)}
+#parallelPaths button {display:block;text-align:left;color:var(--text);font-size:13px;width:100%;white-space:normal;overflow-wrap:anywhere;padding:9px 10px;line-height:1.5}
+#parallelPaths button[aria-pressed=true] {background:var(--active);color:var(--ink)}
+#parallelPaths button small {display:block;color:var(--muted);font-size:12px;margin-top:2px}
+#parallelPaths button .chosen {color:var(--green)}
+#parallelViewer,#parallelDiff {display:flex;flex-direction:column;min-height:0;flex:1}
+#parallelVariants {border-bottom:1px solid var(--line);padding:10px 13px}
+#parallelVariants strong {display:block;max-height:55px;overflow:auto;font-weight:550;overflow-wrap:anywhere}
+#parallelVariants>div {flex-wrap:wrap;gap:5px;margin-top:7px}
+#parallelVariants button {padding:5px 9px;color:var(--sub);font-size:12.5px}
+#parallelVariants .ava {width:18px;height:18px}
+#parallelVariants [aria-pressed=true] {color:var(--ink);background:var(--active)}
+#parallelDiff {padding:10px 0;overflow:auto;background:var(--paper);font-size:13px}
+.parallel-size {font-size:12px;color:var(--muted);padding:0 12px 9px;overflow-wrap:anywhere}
+.parallel-changes {flex:1;min-height:24px;overflow:auto;position:relative;padding-bottom:4px;overscroll-behavior:contain}
+.parallel-diff-row {display:grid;grid-template-columns:39px 39px 20px minmax(0,1fr);align-items:baseline;font-size:12px;line-height:1.7;padding-right:7px;font-variant-numeric:tabular-nums}
+.parallel-diff-row.plus {color:var(--green);background:var(--green-bg)}
+.parallel-diff-row.minus {color:var(--red);background:var(--red-bg)}
+.parallel-diff-row span {text-align:right;padding-right:11px;opacity:.78}
+.parallel-changes p,.parallel-changes>code {display:block;margin:8px 13px;overflow-wrap:anywhere}
+.parallel-diff-row code {padding:0;background:none;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.parallel-pager {padding:4px 12px 0;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.parallel-pager span {margin-right:auto}
+.parallel-pager button {padding:4px 8px}
+#parallelPick {padding:8px 13px;justify-content:flex-end;border-top:1px solid var(--line)}
+#parallelPick button {font-size:13px}
+@media(max-height:740px){
+ #modal:has(:is(#parallelForm,#parallelMerge)){padding-block:13px}
+ #modal:has(:is(#parallelForm,#parallelMerge)) footer {margin-top:11px}
+ #modal:has(:is(#parallelForm,#parallelMerge)) .dialogBody {max-height:calc(92vh - 119px)}
+ #parallelForm textarea,#parallelRetry {min-height:42px;padding-block:4px}
+ #parallelForm .parallel-switch {margin-top:8px}
+ .parallel-assignment {padding-block:6px;gap:5px}
+ .parallel-title {margin:5px 0}
+ .parallel-context {margin-block:5px}
+ .parallel-job {padding:6px 0}
+ .parallel-grid {height:clamp(230px,calc(90vh - 222px),420px)}
+}
+@media(max-width:950px){
+ .parallel-diff-row {grid-template-columns:30px 30px 17px minmax(0,1fr)}
+ #parallelVariants button {font-size:12px;padding-inline:6px}
+ .parallel-controls {gap:5px}
+ .parallel-controls button {padding-inline:8px}
+}

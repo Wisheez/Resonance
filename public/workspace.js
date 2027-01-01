@@ -406,5 +406,5 @@ const WorkspaceFiles=(()=>{
     }
     if(t)preview(s,t.preview);else loadFiles(s)
   }
-  return {open,receive}
+  return {open,receive,compare}
 })()

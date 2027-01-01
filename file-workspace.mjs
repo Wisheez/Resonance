@@ -1,3 +1,4 @@
+import {routeReview} from './parallel-review.mjs'
 import {createHash,randomUUID} from 'node:crypto'
 import {statSync} from 'node:fs'
 import {redact} from './adapters.mjs'
@@ -139,7 +140,7 @@ export class FileWorkspace{
   }
   // Persist task state and the proposed edits together, without placing file
   // contents in the WebView task, messages, conversation exports or prompts.
-  queue(t,changes,skipped){
+  queue(t,changes,skipped,consume){
     const {db}=this.host
     const preview=describe(randomUUID(),changes,{label:'任务变更',taskId:t.id,skipped,identity:t.approval.identity})
     db.exec('PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS pending_files(task TEXT, preview TEXT, rel TEXT, original BLOB, proposed BLOB, PRIMARY KEY(task,rel))')
@@ -149,6 +150,7 @@ export class FileWorkspace{
       for(const {rel,before,after} of changes)insert.run(t.id,preview.id,rel,before,after)
       const updated={...t,state:'preview',preview}
       this.host.persist(updated)
+      consume?.()
       db.exec('COMMIT')
       Object.assign(t,updated)
     }catch(e){db.exec('ROLLBACK');throw e}
@@ -209,7 +211,8 @@ export class FileWorkspace{
     }
     if(action==='discard'){
       check(t&&m.confirmed===true,'请确认放弃该任务的全部候选变更。')
-      t.state='planned';t.reviewIndex=0
+      if(t.parallel)host.parallel.discard(t)
+      else{t.state='planned';t.reviewIndex=0}
       host.add(t,'me','user','放弃预览','已放弃这一批候选文件，没有写回原项目。')
       this.finish(t)
       respond({message:'已放弃变更，原项目未写入。'})
@@ -247,14 +250,20 @@ export class FileWorkspace{
     const {repo,identity}=await checkBaseline(host,t)
     const edits=this.pending(t).filter(c=>selected.has(c.rel))
     check(edits.length===selected.size,stale)
+    const review=t.parallel?routeReview(t,edits):null
     const receipt=this.store.commit(cwd,edits,{label:'任务 · '+t.title.slice(0,54),taskId:t.id,versionKey:identity,previewId:t.preview.id})
     const rels=edits.map(c=>c.rel),omitted=batch.rows.length-rels.length
-    t.state='review';t.reviewIndex=0;t.approval=null
+    t.state=review&&!review.order.length?'reviewed':'review';t.reviewIndex=0;t.approval=null
     host.add(t,'me','user','确认写回','已应用 '+rels.length+' 项，放弃 '+omitted+' 项。验收只核对已应用的成果。')
     host.add(t,'system','files','执行前后对比','确认后已保存备份并应用勾选的 '+rels.length+' 个文件。'+
       (omitted?'未选项已丢弃。':''),{files:rels,deleted:edits.filter(c=>c.after===null).map(c=>c.rel),omitted:0,backupId:receipt.id})
+    if(review?.manual.length)host.add(t,'system','warning','需主持人核对','以下文件的指定验收者参与了相同内容的生成，未自动验收：'+review.manual.join('、'))
     try{this.finish(t)}catch{
       throw Error('文件已写入且备份已保存，但任务状态未能保存。请检查磁盘空间并重新打开任务，勿重复应用。')
+    }
+    if(t.state==='reviewed'){
+      respond({message:'已应用并备份，请人工核对共同交付的文件。',backupId:receipt.id})
+      host.notify(t,true);return
     }
     respond({message:'已应用并备份，开始只读验收。',backupId:receipt.id})
     try{

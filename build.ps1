@@ -102,13 +102,14 @@ if (!$Package) {return}
 foreach ($f in @('Resonance.exe','LICENSE','README.md','README.en.md','THIRD_PARTY.md',
     'access.mjs','adapters.mjs','catalog.mjs','discussion.mjs','engine.mjs','history-backup.mjs',
     'knowledge.mjs','library.mjs','materials.mjs','modes.mjs','office.mjs','pdf-preview.mjs',
+    'parallel.mjs','parallel-files.mjs','parallel-runner.mjs','parallel-review.mjs',
     'providers.mjs','provider-http.mjs','file-store.mjs','file-stage.mjs','file-workspace.mjs',
     'references.mjs','repo.mjs','rooms.mjs','task-team.mjs','workflow.mjs')) { $payload.Add($f) }
 foreach ($f in @('agy.svg','app.js','codex.svg','index.html','library.css','library.js','marked-LICENSE.md',
     'marked.umd.js','modes.css','modes.js','orbit.svg','projects.css','projects.js','research.css','research.js',
     'Resonance.ico','rich.css','rich.js','room.css','room.js','session.js','style.css','updates.css','updates.js',
     'claude.svg','members.js','members.css','teams.js','teams.css','memory.css',
-    'providers.js','providers.css','task-team.js','task-team.css','workspace.js','workspace.css')) { $payload.Add("public\$f") }
+    'providers.js','providers.css','task-team.js','task-team.css','workspace.js','workspace.css','parallel.js','parallel.css')) { $payload.Add("public\$f") }
 foreach ($f in 'overview.png','context.png','modes.png','members.png','team.png','permissions.png','memory-preview.png','providers.png','task-team.png','review-invalid.png','workspace.png') { $payload.Add("docs\$f") }
 $dist=Join-Path $root 'dist'
 [void](New-Item -ItemType Directory -Path $dist -Force)

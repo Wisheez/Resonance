@@ -10,10 +10,14 @@ const TaskTeam=(()=>{
   }
   function roles(t){
     if(!t)return custom||classic($('taskAdvisor').value)
+    if(t.parallel){
+      const p=t.parallel
+      return {planner:p.planner,reviewers:p.review?.order||[...new Set(p.jobs.map(j=>j.reviewer))],consultants:[]}
+    }
     return t.taskTeam||classic(t.advisor)
   }
   const group=team=>[...new Set([team.planner,team.executor,...team.reviewers,...(team.consultants||[])])]
-  const ids=t=>group(roles(t))
+  const ids=t=>t?.parallel?[...new Set([...(t.parallel.auto?[t.parallel.planner]:[]),...t.parallel.jobs.flatMap(j=>[j.agent,j.reviewer])])]:group(roles(t))
   function label(id,t){
     if(!Providers.is(id))return names[id]||'成员'
     const p=Providers.get(id)
@@ -22,6 +26,7 @@ const TaskTeam=(()=>{
   const namesOf=(arr,t)=>arr.map(id=>label(id,t)).join('、')
   function duty(id,t){
     const {planner,executor,reviewers}=roles(t)
+    if(t?.parallel)return [planner===id&&t.parallel.auto?'规划':'',t.parallel.jobs.some(j=>j.agent===id)?'执行':'',reviewers.includes(id)?'验收':''].filter(Boolean).join(' · ')||'参与成员'
     if(Providers.is(id))return '文字顾问'
     if(id===executor)return '复核与执行'
     return id===planner?reviewers.includes(id)?'规划与验收':'规划者':'独立验收'
@@ -29,6 +34,7 @@ const TaskTeam=(()=>{
   function actor(t,phase=t?.state){
     if(!t||t.mode==='room')return null
     const team=roles(t)
+    if(phase==='splitting')return team.planner
     if(phase==='proposal')return team.consultants?.[t.consultIndex||0]||team.planner
     if(phase==='response'||phase==='execute')return team.executor
     if(phase==='review')return team.reviewers[t.reviewIndex||0]
@@ -168,6 +174,7 @@ const TaskTeam=(()=>{
       row('独立验收',team.reviewers)+(team.consultants?.length?row('文字顾问',team.consultants):'')+'</div>'
   }
   function info(t){
+    if(t?.parallel)return modal('并行任务分工',t.parallel.jobs.map(j=>'<h3>'+esc(label(j.agent,t))+' 执行 · '+esc(label(j.reviewer,t))+' 验收</h3><p>'+esc(j.text||'待填写')+'</p>').join('')+'<p>每人使用独立副本。只有你勾选的文件才写回；共同交付时由未参与该文件的指定成员验收，无法独立验收的部分请人工核对。</p>')
     modal('本次任务分工',describe(t)+'<p>'+esc(writerNote(roles(t).executor))+'</p>'+
       '<p>只有你明确批准的本轮可以执行。每位验收者独立查看成果，不参与写入。文字顾问仅参与开始时的目标咨询。</p>')
   }
@@ -242,7 +249,7 @@ const TaskTeam=(()=>{
         Object.assign(data,consent);go()
       })
     }
-    if(t.retry==='review'&&t.taskTeam){
+    if(t.retry==='review'&&(t.taskTeam||t.parallel)){
       const rest=team.reviewers.slice(t.reviewIndex||0)
       return modal('重试未完成的验收？','<p>接下来由 '+esc(namesOf(rest,t))+' 继续验收，不重复已完成的验收，不再执行或写入文件。</p>',()=>{
         if(task?.id===t.id&&task.rev===t.rev&&!busy&&!offline)go()

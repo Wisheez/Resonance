@@ -1,8 +1,8 @@
 # Resonance
 
-Chair a discussion with one to six participants on Windows. Mix Codex, Claude Code and Antigravity with custom APIs and local models. Compare independent replies, then decide what belongs in the project's memory. The interface is in Simplified Chinese.
+Chair a discussion with one to six participants on Windows. Mix Codex, Claude Code and Antigravity with custom APIs and local models. Assign independent tasks to two or three local CLI clients in parallel, then choose which changes to apply to your project. The interface is in Simplified Chinese.
 
-[Download for Windows x64](https://github.com/Wisheez/Resonance/releases/latest) · [中文](README.md) · [Development](CONTRIBUTING.md) · [MIT](LICENSE)
+[Download for Windows x64](https://github.com/Wisheez/Resonance/releases/latest) · [4.5.0 release notes](docs/releases/4.5.0.md) · [中文](README.md) · [Development](CONTRIBUTING.md) · [MIT](LICENSE)
 
 ![Role and permission settings with synthetic data](docs/permissions.png)
 
@@ -14,6 +14,17 @@ Chair a discussion with one to six participants on Windows. Mix Codex, Claude Co
 4. Add an existing folder to organize discussions and tasks. Review local Git status, browse supported files, compare answers and export minutes. The app does not fetch remote Git updates. **研究面板** opens the project panel, where you can verify proposed handoff notes before saving.
 
 Only confirmed and enabled memories in the same project directory are selected for future discussions. Pinned notes take precedence. Notes are selected whole within a 3,900-character budget. Earlier turns may be excerpted. **上下文** shows which material was included in requests built by the app. This is not evidence that a model understood every attachment.
+
+## Parallel tasks in 4.5
+
+Choose **新建任务** (New task), select the project folder, then choose **并行任务** (Parallel task). Assign independent outputs, such as `reports/ids.md` for sample identifiers and `reports/missing.md` for missing values. Each worker starts with a separate copy of the project. Run dependent steps in separate batches. For a single executor, use [standard task assignments](#standard-task-assignments).
+
+1. **Assign.** Choose two or three distinct local CLI clients from Codex, Claude Code and Antigravity. Give each worker one assignment and select another client to review it. **手动拆分** creates a draft without a model call. **AI 建议分工 → 请求只读建议** calls the planner once for an editable, read-only suggestion. Execution still requires approval. Parallel tasks do not call API consultants. Only share project memory suitable for all participants.
+2. **Run.** Choose **核对并批准 → 批准副本执行**. Each worker gets its own copy and consumes its own quota. The board shows progress, public answers and file counts. **暂停** interrupts that call while others can continue. **重试** restarts just that assignment from a fresh copy after approval. **跳过** excludes unfinished work. Restarting the app never resumes work automatically.
+3. **Combine.** Choose **汇总结果** to combine results. Identical edits to the same path merge. For competing edits or edits versus deletion, choose **处理冲突** to compare versions and select one or skip the file. A file and its descendant path cannot coexist. Choose **生成预览 → 查看变更**, check the files you want, then select **应用已选 → 确认应用**. The backup and batch undo rules below apply. Each copy has its own limits. Combined proposals allow at most 100 paths and 32 MiB of previous and proposed bytes in total.
+4. **Cross-review.** Review manifests list only applied files for reviewers who did not author them. Check any output without an independent reviewer yourself. If only text results remain, check the recipients before choosing **开始文字验收**. If every file was skipped and there are no text results, confirming task closure makes no further model calls. Reviewers may still have access to the same original project.
+
+If the project changes, check the branch and files before refreshing the plan or choosing **重新分工**. Replanning discards unapplied proposals for this batch. Undo any previously applied writes separately.
 
 ## 4.4 workspace files and backups
 
@@ -42,7 +53,7 @@ You can close a queued task preview and return after restart. **放弃全部 →
 
 Under `%LOCALAPPDATA%\DuoDesk`, `history.sqlite` holds queued task previews, including previous and proposed file bytes. The separate `history.sqlite.files.sqlite` holds backup originals and the local journal. Neither database has extra application encryption. If cleanup fails, check the system temporary directory for folders starting with `rs-stage-`. The backup panel lists up to 100 recent records per project. This display limit does not erase older data. Undo covers the recorded files only. It cannot retract prompts or reverse other command effects. Keep independent backups.
 
-## Task assignments
+## Standard task assignments
 
 ![Task roles with simulated consultants](docs/task-team.png)
 
@@ -58,13 +69,13 @@ Choose **新建任务 → 自定义分工** (New task → Customize roles). Use 
 2. **Authorize a single attempt.** Planning, the executor's response to the plan and review are read-only stages. Verify the folder, executor and scope before choosing **批准副本执行**. Codex can edit files and run commands in the temporary copy. Claude Code and Antigravity are limited to file edits. Check separately anything requiring a command. Check and approve the files to apply separately. A retry of execution or a new revision requires fresh approval.
 3. **Check each review.** Reviewers run in sequence. Each receives the task context without the other review or its evidence warnings from this round. They share the same project and may see earlier rounds. Retrying an interrupted review resumes at the unfinished reviewer without another execution. You decide whether to accept the result.
 
-Choose a trusted local project folder and back it up. Avoid a drive root or home directory. Clients enforce tool and path restrictions. A violation may be reported after an operation has started. A working copy does not provide operating-system isolation. Client versions, policies and file types can still affect behavior. See [Security](SECURITY.md) and the [4.4.0 release notes](docs/releases/4.4.0.md).
+Choose a trusted local project folder and back it up. Avoid a drive root or home directory. Clients enforce tool and path restrictions. A violation may be reported after an operation has started. A working copy does not provide operating-system isolation. Client versions, policies and file types can still affect behavior. See [Security](SECURITY.md) and the [4.5.0 release page](https://github.com/Wisheez/Resonance/releases/tag/v4.5.0).
 
 ## Review consistency
 
 ![Invalidated review with synthetic data](docs/review-invalid.png)
 
-Before and after every reviewer, Resonance compares the directory, Git branch, commit and scanned file metadata with the snapshot taken after application, or the verified baseline if no files changed. A mismatch or missing snapshot stops the review. Invalidated responses remain labeled in history and exports and are excluded from subsequent prompts. Use **重新规划** to plan with the changed files, or restore the recorded version and choose **全部重新验收** to repeat all reviews without running the writer again. Missing baselines require a new plan. Status timestamps count toward version checks. Applying and undoing changes also verify affected file contents.
+Before and after every reviewer, Resonance compares the directory, Git branch, commit and scanned file metadata with the snapshot taken after application, or the verified baseline if no files changed. A mismatch or missing snapshot stops the review. Invalidated responses remain labeled in history and exports and are excluded from subsequent prompts. Use **重新规划** for a standard task or **重新分工** for parallel tasks to plan with the changed files. Alternatively, restore the recorded version and choose **全部重新验收** to repeat all reviews without running the writer again. Missing baselines require a new plan. Status timestamps count toward version checks. Applying and undoing changes also verify affected file contents.
 
 ## Approval and evidence
 
@@ -127,7 +138,7 @@ When a standalone conversation is copied into a project, API permissions reset t
 
 Start the packaged app through the top-level launcher. Since 3.1, **关于与更新** (About & Updates) in the sidebar offers automatic updates, notification only, and manual checks. Automatic mode checks for stable releases on a six-hour schedule. Verified releases are staged in separate directories. A normal restart activates a staged update. After a successful transition you can roll back to the previous app version, which switches the policy to manual. Local data is separate. Source checkouts do not self-update. Users of version 3.0 must first extract a new release.
 
-Existing tasks retain their roster. Pre-4.3 two-client tasks keep Codex as executor. New execution approvals use the working copy even on old tasks. Changes made before upgrading receive no retrospective backup. Before rollback, resolve pending previews and back up the project and local profile. Rolling back the app does not undo file changes. **Do not resume, approve or retry 4.4 tasks in an older version.** Reopen a compatible version for previews and recovery.
+Existing standard tasks retain their roster. Pre-4.3 two-client tasks keep Codex as executor. New execution approvals use the working copy even on old tasks. Changes made before upgrading receive no retrospective backup. Before rollback, resolve pending previews and back up the project and local profile. Rolling back the app does not undo file changes. **Do not resume, approve or retry tasks with an older app that predates their workflow.** Reopen a compatible version for previews and recovery.
 
 ## Build
 
