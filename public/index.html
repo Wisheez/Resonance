@@ -6,21 +6,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resonance</title>
 <link rel="icon" href="Resonance.ico?v=mono1">
-<link rel="stylesheet" href="style.css?v=2.0-projects">
-<link rel="stylesheet" href="room.css?v=2.0-projects">
-<link rel="stylesheet" href="projects.css?v=1">
-<link rel="stylesheet" href="rich.css?v=4.2">
-<link rel="stylesheet" href="library.css?v=1">
-<link rel="stylesheet" href="modes.css?v=4.2">
-<link rel="stylesheet" href="research.css?v=3">
-<link rel="stylesheet" href="updates.css?v=1">
-<link rel="stylesheet" href="members.css?v=4">
-<link rel="stylesheet" href="teams.css?v=4.2">
-<link rel="stylesheet" href="memory.css?v=4.1">
-<link rel="stylesheet" href="providers.css?v=4.2">
-<link rel="stylesheet" href="task-team.css?v=4.4">
-<link rel="stylesheet" href="workspace.css?v=4.4">
-<link rel="stylesheet" href="parallel.css?v=4.5">
+<link rel="stylesheet" href="style.css?v=4.6.0">
+<link rel="stylesheet" href="room.css?v=4.6.0">
+<link rel="stylesheet" href="projects.css?v=4.6.0">
+<link rel="stylesheet" href="rich.css?v=4.6.0">
+<link rel="stylesheet" href="library.css?v=4.6.0">
+<link rel="stylesheet" href="modes.css?v=4.6.0">
+<link rel="stylesheet" href="research.css?v=4.6.0">
+<link rel="stylesheet" href="updates.css?v=4.6.0">
+<link rel="stylesheet" href="members.css?v=4.6.0">
+<link rel="stylesheet" href="teams.css?v=4.6.0">
+<link rel="stylesheet" href="memory.css?v=4.6.0">
+<link rel="stylesheet" href="providers.css?v=4.6.0">
+<link rel="stylesheet" href="task-team.css?v=4.6.0">
+<link rel="stylesheet" href="workspace.css?v=4.6.0">
+<link rel="stylesheet" href="parallel.css?v=4.6.0">
+<link rel="stylesheet" href="home.css?v=4.6.0">
 <script defer src="marked.umd.js?v=17"></script>
 <script defer src="rich.js?v=4.2"></script>
 <script defer src="library.js?v=1"></script>
@@ -31,12 +32,12 @@
 <script defer src="teams.js?v=4.2"></script>
 <script defer src="research.js?v=4.2"></script>
 <script defer src="session.js?v=4.2.1"></script>
-<script defer src="room.js?v=4.4"></script>
+<script defer src="room.js?v=4.6.0"></script>
 <script defer src="projects.js?v=4.5"></script>
 <script defer src="updates.js?v=1"></script>
 <script defer src="workspace.js?v=4.5"></script>
-<script defer src="parallel.js?v=4.5"></script>
-<script defer src="app.js?v=4.5"></script>
+<script defer src="parallel.js?v=4.6.0"></script>
+<script defer src="app.js?v=4.6.0"></script>
 </head>
 <body>
 <aside id="rail" aria-label="工作区">
@@ -75,28 +76,13 @@
   </header>
   <section id="home">
     <div id="roomStart" hidden>
-      <div class="wave" aria-hidden="true"></div>
-      <h1>今天想讨论什么？</h1>
-      <p class="intro" id="roomIntro">首轮独立回答，默认逐轮等你发言</p>
-      <div class="roster-bar">
-        <div id="roomMembers" aria-label="参与讨论的成员"></div>
-        <button type="button" data-action="r-teams" id="draftTeams" title="管理角色、预设和权限"><i data-icon="sliders"></i>团队与权限</button>
-      </div>
-      <div class="compose">
-        <textarea id="roomGoal" rows="3" maxlength="4500" aria-label="核心议题" placeholder="输入你的问题，或分享一个研究思路…"></textarea>
-        <div id="startFiles" class="fileRow"></div>
-        <div class="r-bar">
-          <button class="iconButton" data-action="r-file" aria-label="添加附件" title="添加项目中的资料"><i data-icon="clip"></i></button>
-          <label class="selectWrap"><i data-icon="layers"></i><select id="rTemplate" aria-label="讨论模板">
-            <option>科研学术讨论</option><option>论文审稿与修改</option><option>实验方案设计</option><option>文献精读与分析</option><option>编程技术讨论</option><option>日常问题讨论</option><option>自定义讨论</option>
-          </select><i data-icon="down"></i></label>
-          <span class="spacer"></span>
-          <button class="subtle" data-action="r-modes" title="讨论模式和发言轮数"><span data-mode-caption>主持人模式</span><i data-icon="down"></i></button>
-          <button class="subtle" data-action="r-models" title="设置所选成员的模型"><i data-icon="sliders"></i>模型</button>
-          <button class="primary submit" id="rStartButton" data-action="r-create" aria-label="开始讨论" title="开始讨论 (Ctrl + Enter)" aria-keyshortcuts="Control+Enter"><i data-icon="up"></i></button>
-        </div>
+      <div class="draft-heading">
+        <h1>发起讨论</h1>
+        <button class="subtle" data-action="r-modes" title="讨论模式和发言轮数"><span data-mode-caption>主持人模式</span><i data-icon="down"></i></button>
+        <button class="subtle" data-action="r-models" title="设置所选成员的模型"><i data-icon="sliders"></i>模型</button>
       </div>
       <div class="projectLine">
+        <span class="draft-label">项目</span>
         <button data-action="r-pick" id="roomFolder"><i data-icon="folder"></i><span>关联项目文件夹</span><i data-icon="down"></i></button>
         <label class="projectTitle"><i data-icon="pen"></i><input id="projectName" aria-label="项目名称" placeholder="项目名称（选填）" maxlength="100"></label>
       </div>
@@ -106,42 +92,73 @@
         <button class="subtle" data-action="r-library"><i data-icon="folder"></i>浏览资料</button>
         <label><input type="checkbox" id="kbHomeCheck" checked><span id="kbHomeCount">继承项目记忆</span></label>
       </div>
+      <div class="roster-bar">
+        <span class="draft-label">成员</span>
+        <div id="roomMembers" aria-label="参与讨论的成员"></div>
+        <button type="button" data-action="r-teams" id="draftTeams" title="管理角色、预设和权限"><i data-icon="sliders"></i>团队与权限</button>
+      </div>
+      <div class="r-bar">
+        <label class="draft-field" for="roomGoal">核心议题</label>
+        <label class="selectWrap"><i data-icon="layers"></i><select id="rTemplate" aria-label="讨论模板">
+          <option>科研学术讨论</option><option>论文审稿与修改</option><option>实验方案设计</option><option>文献精读与分析</option><option>编程技术讨论</option><option>日常问题讨论</option><option>自定义讨论</option>
+        </select><i data-icon="down"></i></label>
+      </div>
+      <div class="compose">
+        <textarea id="roomGoal" rows="3" maxlength="4500" aria-label="核心议题" placeholder="输入你的问题，或分享一个研究思路…"></textarea>
+        <div id="startFiles" class="fileRow"></div>
+        <button class="subtle" data-action="r-file" aria-label="添加附件" title="添加项目中的资料"><i data-icon="clip"></i>添加附件</button>
+      </div>
       <div class="starter" aria-label="讨论示例">
+        <span class="draft-label">示例</span>
         <button data-action="r-example"><i data-icon="bulb"></i>探索论文方向</button>
         <button data-action="r-review"><i data-icon="review"></i>模拟审稿</button>
         <button data-action="r-read"><i data-icon="book"></i>精读文献</button>
       </div>
+      <div class="draft-actions">
+        <p class="intro" id="roomIntro">首轮独立回答，默认逐轮等你发言</p>
+        <kbd>Ctrl + Enter</kbd>
+        <button class="primary" id="rStartButton" data-action="r-create" aria-label="开始讨论" title="开始讨论 (Ctrl + Enter)" aria-keyshortcuts="Control+Enter">开始讨论<i data-icon="arrow"></i></button>
+      </div>
     </div>
     <div id="welcome">
-      <div class="wave" aria-hidden="true"></div>
-      <h1>这次想一起完成什么？</h1>
-      <p class="intro" id="taskIntro">Antigravity 规划，Codex 复核。你批准后才会执行。</p>
-      <div id="taskTeamControls">
-        <label class="task-advisor" id="simpleAdvisor">提案与验收<select id="taskAdvisor" aria-label="提案与验收成员"><option value="agy">Antigravity</option><option value="claude">Claude Code</option></select></label>
-        <button id="taskTeamSetup" data-action="task-team"><i data-icon="sliders"></i><span>自定义分工</span></button>
-        <button id="parallelNew" class="mild" data-action="parallel-new"><i data-icon="branch"></i>并行任务</button>
-        <button id="taskTeamReset" data-action="task-reset" class="subtle" hidden>恢复双人</button>
-      </div>
-      <button id="taskConsultants" data-action="task-team" hidden></button>
-      <div class="compose">
-        <textarea id="goal" rows="3" maxlength="4500" aria-label="任务目标" placeholder="写下任务目标、限制条件和验收标准…"></textarea>
-        <div class="bar">
-          <button data-action="pick" id="picker"><i data-icon="folder"></i><span>选择项目文件夹</span><i data-icon="down"></i></button>
-          <span id="key">Ctrl + Enter</span>
-          <button class="primary submit" data-action="create" id="start" aria-label="开始讨论" aria-keyshortcuts="Control+Enter" title="开始讨论 (Ctrl + Enter)"><i data-icon="up"></i></button>
+      <div class="draft-heading">
+        <h1>新建任务</h1>
+        <div class="task-switch">
+          <span aria-current="true"><i data-icon="approve"></i>普通任务</span>
+          <button id="parallelNew" data-action="parallel-new" title="选择项目后，创建并行分工草案"><i data-icon="branch"></i>并行任务</button>
         </div>
       </div>
-      <div id="selected"></div>
+      <div class="projectLine">
+        <span class="draft-label">项目</span>
+        <button data-action="pick" id="picker"><i data-icon="folder"></i><span>选择项目文件夹</span><i data-icon="down"></i></button>
+        <div id="selected"></div>
+      </div>
       <div class="kb-project" id="kbTask" hidden>
         <button class="subtle" data-action="task-insights"><i data-icon="book"></i>项目概览</button>
         <button class="subtle" id="taskFiles" data-action="workspace"><i data-icon="files"></i>工作区文件</button>
         <label><input type="checkbox" id="taskInherit">本次任务带入已启用的项目记忆</label>
       </div>
+      <label class="draft-field" for="goal">任务目标</label>
+      <div class="compose">
+        <textarea id="goal" rows="3" maxlength="4500" aria-label="任务目标" placeholder="写下任务目标、限制条件和验收标准…"></textarea>
+      </div>
+      <div id="taskTeamControls">
+        <h2>任务分工</h2>
+        <label class="task-advisor" id="simpleAdvisor">提案与验收<select id="taskAdvisor" aria-label="提案与验收成员"><option value="agy">Antigravity</option><option value="claude">Claude Code</option></select></label>
+        <button id="taskTeamSetup" data-action="task-team"><i data-icon="sliders"></i><span>自定义分工</span></button>
+        <button id="taskTeamReset" data-action="task-reset" class="subtle" hidden>恢复双人</button>
+      </div>
+      <button id="taskConsultants" data-action="task-team" hidden></button>
       <div class="road">
         <span><i data-icon="chat"></i><span id="taskPlanLabel">Antigravity 规划</span></span><i data-icon="chevron"></i>
         <span><i data-icon="approve"></i>你来批准</span><i data-icon="chevron"></i>
         <span><i data-icon="code"></i><span id="executorLabel">Codex 执行</span></span><i data-icon="chevron"></i>
         <span><i data-icon="check"></i><span id="advisorLabel">Antigravity 验收</span></span>
+      </div>
+      <div class="draft-actions">
+        <p class="intro" id="taskIntro">Antigravity 规划，Codex 复核。你批准后才会执行。</p>
+        <kbd id="key">Ctrl + Enter</kbd>
+        <button class="primary" data-action="create" id="start" aria-label="生成方案" aria-keyshortcuts="Control+Enter" title="生成方案 (Ctrl + Enter)">生成方案<i data-icon="arrow"></i></button>
       </div>
     </div>
   </section>

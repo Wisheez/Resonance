@@ -276,6 +276,27 @@ internal sealed class DeskForm : Form
     bool ready, busy, failed, quitting, picking;
 
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr handle);
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute,
+        ref int value, int bytes);
+
+    // Keep the native buttons, resizing, high contrast and system frame.
+    // A theme update is cosmetic; a failed DWM call must never stop the engine.
+    void ColorFrame(bool dark)
+    {
+        if (!IsHandleCreated || SystemInformation.HighContrast) return;
+        try
+        {
+            const int immersiveDark = 20, captionColor = 35, textColor = 36, systemDefault = -1;
+            int flag = dark ? 1 : 0;
+            int color = dark ? ColorTranslator.ToWin32(Color.FromArgb(29, 30, 32)) : systemDefault;
+            int ink = dark ? ColorTranslator.ToWin32(Color.FromArgb(240, 241, 242)) : systemDefault;
+            if (DwmSetWindowAttribute(Handle, immersiveDark, ref flag, sizeof(int)) == 0 &&
+                DwmSetWindowAttribute(Handle, captionColor, ref color, sizeof(int)) == 0)
+                DwmSetWindowAttribute(Handle, textColor, ref ink, sizeof(int));
+        }
+        catch (DllNotFoundException) { }
+        catch (EntryPointNotFoundException) { }
+    }
 
     internal DeskForm(string folder, string draft)
     {
@@ -414,6 +435,13 @@ internal sealed class DeskForm : Form
                 return;
             }
             string kind = msg["type"] as string;
+            if (kind == "appearance")
+            {
+                object dark;
+                if (ready && msg.TryGetValue("dark", out dark) && dark is bool)
+                    ColorFrame((bool)dark);
+                return;
+            }
             if (kind != null && kind.StartsWith("update.",StringComparison.Ordinal)) {
                 if (ready && !quitting) updates.Handle(kind,msg);
                 return;
@@ -447,6 +475,7 @@ internal sealed class DeskForm : Form
             if (kind == "ready")
             {
                 ready = true;
+                Post(new { type = "appearance.request" });
                 if (engine == null) StartEngine();
             }
             if (!ready || input == null) return;

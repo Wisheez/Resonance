@@ -3,9 +3,9 @@
 #modal:has(#teamsReview) {width:min(92vw,615px)}
 #modal:has(:is(#teamsReview,#teamsEditor)) .dialogBody {max-height:min(73vh,calc(94vh - 152px));margin-top:12px}
 #modal:has(:is(#teamsReview,#teamsEditor)) footer {margin-top:13px}
-#teamsEditor,#teamsReview {font-size:13px;color:var(--sub);user-select:text}
+#teamsEditor,#teamsReview {font-size:var(--font-ui);color:var(--sub);user-select:text}
 #teamsEditor .ic {width:15px;height:15px}
-#teamsEditor :is(button,input,select,textarea) {font-size:13px}
+#teamsEditor :is(button,input,select,textarea) {font-size:var(--font-ui)}
 #teamsEditor .iconButton {width:29px;height:29px;color:var(--muted)}
 #teamsEditor .iconButton:not(:disabled):hover {color:var(--ink)}
 .teams-presets,.teams-presets-actions,.teams-selects,.teams-selects label,.teams-member,.teams-member button,
@@ -14,10 +14,10 @@
 }
 .teams-presets {justify-content:space-between;gap:17px;border-bottom:1px solid var(--line);padding:0 0 15px}
 .teams-selects {flex:1;gap:17px}
-.teams-selects label {font-size:12px;white-space:nowrap;flex:1}
+.teams-selects label {font-size:var(--font-meta);white-space:nowrap;flex:1}
 .teams-selects select {flex:1;min-width:0;text-overflow:ellipsis;padding:7px 8px}
 .teams-presets-actions {gap:2px}
-.teams-presets-actions .subtle {font-size:12px;padding:7px 9px}
+.teams-presets-actions .subtle {font-size:var(--font-meta);padding:7px 9px}
 .teams-presets-actions [data-team=save] {color:var(--text);background:var(--wash)}
 .teams-presets-actions [data-team=save]:hover {background:var(--active)}
 .teams-columns {display:grid;grid-template-columns:190px minmax(0,1fr);gap:21px;padding-top:16px}
@@ -33,9 +33,9 @@
 #teamsRoster:has(.teams-member:nth-of-type(5)) .teams-member {margin-bottom:4px}
 #teamsRoster:has(.teams-member:nth-of-type(5)) [data-team-view] {padding-block:6px}
 #teamsRoster:has(.teams-member:nth-of-type(5)) .teams-label {padding-block:3px 9px}
-#teamsEditor #teamsFilter {width:100%;padding:7px 9px;margin-top:5px;font-size:12px}
-#teamsEditor .teams-full {font-size:12px;line-height:1.6;color:var(--muted);margin:4px}
-#teamsEditor .teams-api {flex:none;white-space:nowrap;color:var(--sub);background:var(--wash);border-radius:5px;padding:2px 6px;font-size:11px}
+#teamsEditor #teamsFilter {width:100%;padding:7px 9px;margin-top:5px;font-size:var(--font-meta)}
+#teamsEditor .teams-full {font-size:var(--font-meta);line-height:1.6;color:var(--muted);margin:4px}
+#teamsEditor .teams-api {flex:none;white-space:nowrap;color:var(--sub);background:var(--wash);border-radius:var(--radius-sm);padding:2px 6px;font-size:var(--font-meta)}
 #teamsEditor .teams-add>span,.teams-profile-title strong {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #teamsEditor .teams-add {width:100%;min-width:0}
 #teamsEditor .teams-member button[data-team-view] {min-width:0}
@@ -43,33 +43,33 @@
 #teamsEditor .teams-profile-title>span:not(.ava) {flex:none}
 #teamsReview section strong {max-width:100%;overflow-wrap:anywhere}
 #teamsReview section strong em {flex:none}
-.teams-label {padding:4px 6px 13px;font-size:12px;justify-content:space-between;color:var(--muted)}
-.teams-member {gap:0;padding:0 3px 0 0;margin-bottom:6px;border-radius:11px}
+.teams-label {padding:4px 6px 13px;font-size:var(--font-meta);justify-content:space-between;color:var(--muted)}
+.teams-member {gap:0;padding:0 3px 0 0;margin-bottom:6px;border-radius:var(--radius-field)}
 .teams-member:hover,.teams-member:focus-within {background:var(--hover)}
 .teams-member.selected {background:var(--active)}
 .teams-member [data-team-view] {text-align:left;flex:1;justify-content:flex-start;padding:9px 5px 9px 8px;gap:8px;color:var(--ink);font-weight:550}
 #teamsEditor .teams-member [data-team-view]:hover {background:transparent}
 .teams-member .ava {width:23px;height:23px}
 .teams-member button>span:last-child,.teams-member small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.teams-member small {display:block;margin-top:2px;color:var(--muted);font-size:11.5px;font-weight:400;max-width:100%}
+.teams-member small {display:block;margin-top:2px;color:var(--muted);font-size:var(--font-meta);font-weight:400;max-width:100%}
 #teamsEditor .teams-member .iconButton {width:23px;height:23px}
 .teams-add {width:100%;justify-content:flex-start;border:1px dashed var(--edge);color:var(--sub);margin-top:8px;padding:8px 10px}
 .teams-profile-title {margin-bottom:12px;gap:8px}
 .teams-profile-title .ava {width:25px;height:25px}
-.teams-profile-title strong {font-size:15px;color:var(--ink);font-weight:600}
-.teams-profile-title span:not(.ava) {margin-left:auto;font-size:12px;color:var(--muted)}
+.teams-profile-title strong {font-size:var(--font-body);color:var(--ink);font-weight:600}
+.teams-profile-title span:not(.ava) {margin-left:auto;font-size:var(--font-meta);color:var(--muted)}
 .teams-profile-title [data-team=down] .ic {transform:rotate(180deg)}
 .teams-pair,.teams-access {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:13px}
-.teams-pair label,.teams-role {display:flex;flex-direction:column;min-width:0;gap:5px;font-size:12px}
-#teamsEditor .r-input {min-width:0;padding:8px 10px;font-size:13px}
-#teamsEditor .rich-picker button {font-size:12px;padding-inline:3px}
+.teams-pair label,.teams-role {display:flex;flex-direction:column;min-width:0;gap:5px;font-size:var(--font-meta)}
+#teamsEditor .r-input {min-width:0;padding:8px 10px;font-size:var(--font-ui)}
+#teamsEditor .rich-picker button {font-size:var(--font-meta);padding-inline:3px}
 .teams-role {margin-top:10px}
 .teams-role textarea {resize:vertical;min-height:52px;max-height:100px;line-height:1.45}
 .teams-access {grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin-top:12px}
 .teams-switch {min-width:0;justify-content:space-between;cursor:pointer;padding:10px 0;border-top:1px solid var(--line)}
 .teams-switch>span {display:block;min-width:0}
 .teams-switch b {display:block;color:var(--ink);font-weight:550}
-.teams-switch small {display:block;color:var(--muted);font-size:11.8px;margin-top:3px;line-height:1.5}
+.teams-switch small {display:block;color:var(--muted);font-size:var(--font-meta);margin-top:3px;line-height:1.5}
 .teams-switch.fixed {cursor:default}
 .teams-switch input {
   appearance:none;position:relative;flex:none;width:32px;height:19px;border-radius:15px;
@@ -85,16 +85,16 @@
 .teams-switch input:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
 #modal:has(#teamsEditor) footer {border-top:1px solid var(--line);padding-top:12px;align-items:center}
 #modal:has(#teamsEditor) footer button {flex:none}
-#teamsHint {flex:1;min-width:0;color:var(--muted);font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+#teamsHint {flex:1;min-width:0;color:var(--muted);font-size:var(--font-meta);line-height:1.6;overflow-wrap:anywhere}
 #teamsHint.is-error,#teamPresetError {color:var(--red)}
-#teamsReview section {border:1px solid var(--line);border-radius:13px;padding:13px 15px;margin:9px 0}
-#teamsReview section strong {font-size:14px;font-weight:600;color:var(--ink);display:inline-flex;vertical-align:middle}
+#teamsReview section {border:1px solid var(--line);border-radius:var(--radius-field);padding:13px 15px;margin:9px 0}
+#teamsReview section strong {font-size:var(--font-base);font-weight:600;color:var(--ink);display:inline-flex;vertical-align:middle}
 #teamsReview section .ava {width:22px;height:22px}
-#teamsReview section>span {margin-left:10px;color:var(--muted);font-size:12px}
-#teamsReview p,#teamPresetError {font-size:12.5px;margin:7px 0}
+#teamsReview section>span {margin-left:10px;color:var(--muted);font-size:var(--font-meta)}
+#teamsReview p,#teamPresetError {font-size:var(--font-ui);margin:7px 0}
 #teamsReview>p:first-child {margin-top:0}
 .teams-rights {flex-wrap:wrap;gap:5px;margin-top:8px}
-.teams-rights span,#teamsReview em {padding:3px 8px;background:var(--wash);border-radius:6px;font-size:11.5px;font-style:normal;font-weight:500}
+.teams-rights span,#teamsReview em {padding:3px 8px;background:var(--wash);border-radius:var(--radius);font-size:var(--font-meta);font-style:normal;font-weight:500}
 .teams-rights .added,#teamsReview em {background:var(--amber-bg);color:var(--amber)}
 #teamsReview .r-check {color:var(--ink);padding:8px 0 0}
 #teamsReview .r-check input {margin-left:0}
@@ -116,7 +116,7 @@
   .teams-role {margin-top:7px}
   .teams-access {margin-top:9px}
   .teams-switch {padding:7px 0}
-  .teams-switch small {font-size:11.5px;line-height:1.42}
+  .teams-switch small {font-size:var(--font-meta);line-height:1.42}
   #teamsEditor .r-input {padding:6px 9px}
 }
 @media(max-width:735px) {

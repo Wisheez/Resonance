@@ -92,6 +92,15 @@ const conflict={rel:'新报告.md',related:[],options:[variant('codex','新报�
     }
     assert.ok(await ok.isEnabled())
     await shape('manual-small')
+    // At the smallest desktop size, choices and the sharing scope must
+    // remain visible together, without scrolling past an enabled footer.
+    assert.ok(await p.evaluate(()=>{
+      const body=document.querySelector('#modal .dialogBody').getBoundingClientRect()
+      return [...document.querySelectorAll('[data-p-text],[data-p-review],#parallelMemory,#parallelInfo')].every(el=>{
+        const r=el.getBoundingClientRect()
+        return r.height>0&&r.top>=body.top-1&&r.bottom<=body.bottom+1
+      })
+    }),'Worker assignments or memory disclosure clipped at 850 × 620')
     await p.setViewportSize({width:1340,height:880})
     await shape('manual')
     await cancel.click()

@@ -16,31 +16,31 @@ body.meeting:has(#home:not([hidden])) #rail .providerNew:hover {background:var(-
 #modal:has(#apiPanel) {width:min(92vw,540px)}
 #modal:has(#apiPanel) .dialogBody {max-height:calc(90vh - 146px);padding:0 5px;margin:0 -5px}
 #apiPanel {padding:10px 1px 2px}
-#apiPanel label:not(.r-check),.api-caption {display:block;font-size:13px;font-weight:500;color:var(--text);margin:13px 0 6px}
+#apiPanel label:not(.r-check),.api-caption {display:block;font-size:var(--font-ui);font-weight:500;color:var(--text);margin:13px 0 6px}
 #apiPanel .api-grid label {margin-top:0}
 .api-grid {display:grid;grid-template-columns:42fr 58fr;gap:13px}
 #apiPanel input:not([type=checkbox]),#apiPanel select {
-  border:1px solid var(--edge);border-radius:10px;padding:9px 11px;background:var(--paper);color:var(--ink);
-  font-size:14px;line-height:1.4;width:100%;min-width:0;height:41px;font-weight:400;
+  border:1px solid var(--edge);border-radius:var(--radius-field);padding:9px 11px;background:var(--paper);color:var(--ink);
+  font-size:var(--font-base);line-height:1.4;width:100%;min-width:0;height:41px;font-weight:400;
 }
 #apiPanel label:not(.r-check)>* {display:block;margin-top:6px}
 #apiPanel input:disabled,#apiPanel select:disabled {background:var(--wash);color:var(--sub)}
 #apiPanel input:focus,#apiPanel select:focus {outline:2px solid color-mix(in srgb,var(--accent) 65%,transparent);outline-offset:0}
-#apiPanel small {display:block;font-size:12px;color:var(--muted);font-weight:400}
+#apiPanel small {display:block;font-size:var(--font-meta);color:var(--muted);font-weight:400}
 .api-picker,.api-note,.api-row,.api-caption {display:flex;align-items:center;gap:9px}
-.api-picker button {flex:none;height:40px;font-size:13px}
+.api-picker button {flex:none;height:40px;font-size:var(--font-ui)}
 .api-caption {justify-content:space-between;color:var(--sub);margin:1px 1px 11px}
-#apiPanel .api-note {margin:17px 0 0;padding:12px 14px;align-items:flex-start;background:var(--wash);border-radius:12px;font-size:12.5px;line-height:1.7}
+#apiPanel .api-note {margin:17px 0 0;padding:12px 14px;align-items:flex-start;background:var(--wash);border-radius:var(--radius-panel);font-size:var(--font-ui);line-height:1.7}
 .api-note .ic {margin-top:2px;color:var(--green)}
-.api-row {border:1px solid var(--line);border-radius:13px;padding:5px 10px 5px 5px;margin-bottom:9px}
+.api-row {border:1px solid var(--line);border-radius:var(--radius-field);padding:5px 10px 5px 5px;margin-bottom:9px}
 .api-row.fresh {border-color:var(--edge-focus)}
 .api-row button:first-child {flex:1;text-align:left;justify-content:flex-start;gap:10px;padding:8px}
 .api-row button:first-child>span:not(.ava) {flex:1;min-width:0}
 .api-row button:first-child>.ic {color:var(--muted);width:15px}
 .api-row b,.api-row small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.api-row b {color:var(--ink);font-weight:550;font-size:14px;margin-bottom:1px}
-.api-row .mild {font-size:12px;flex:none;padding:7px 11px}
-#apiStatus:not(:empty) {margin:11px 2px 1px;font-size:13px;color:var(--green)}
+.api-row b {color:var(--ink);font-weight:550;font-size:var(--font-base);margin-bottom:1px}
+.api-row .mild {font-size:var(--font-meta);flex:none;padding:7px 11px}
+#apiStatus:not(:empty) {margin:11px 2px 1px;font-size:var(--font-ui);color:var(--green)}
 #apiStatus.bad,#apiDelete {color:var(--red)}
 #apiDelete {padding-inline:6px}
 @media(max-height:720px){

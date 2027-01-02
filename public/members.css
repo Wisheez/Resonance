@@ -3,7 +3,7 @@
 #roomMembers,.roster-pill,.roster-pill>span,.member-add,.team-top,.client-top,.client-top label,.client-status,.client-commands,
 #memberOrder,.task-advisor,.mini-avatars {display:flex;align-items:center}
 #roomMembers {justify-content:center;gap:8px;margin:0 auto 24px;flex-wrap:wrap}
-#roomMembers button {font-size:13px;border-radius:20px;min-height:36px;padding:6px 13px}
+#roomMembers button {font-size:var(--font-ui);border-radius:var(--radius);min-height:36px;padding:6px 13px}
 .roster-pill {gap:14px;border:1px solid var(--line);background:var(--elevated);color:var(--text)}
 .roster-pill>span {gap:6px}
 .roster-pill .ava {width:20px;height:20px}
@@ -21,33 +21,33 @@
 #modal:has(#teamEditor) {width:min(92vw,490px)}
 #teamEditor {margin-top:7px}
 .team-top {justify-content:space-between;margin:0 0 8px}
-.team-top b {font-weight:500;font-size:13px;color:var(--muted)}
-.client-card {border:1px solid var(--line);border-radius:13px;margin-bottom:9px;background:var(--paper)}
+.team-top b {font-weight:500;font-size:var(--font-ui);color:var(--muted)}
+.client-card {border:1px solid var(--line);border-radius:var(--radius-field);margin-bottom:9px;background:var(--paper)}
 .client-card.chosen {border-color:var(--edge-focus);background:var(--wash)}
 .client-top {padding:0 8px 0 14px;gap:9px}
 .client-top label {flex:1;min-width:0;cursor:pointer;gap:11px;min-height:58px}
 .client-top label .ava {width:27px;height:27px}
-.client-top label b {font-size:15px;color:var(--ink);font-weight:550}
+.client-top label b {font-size:var(--font-body);color:var(--ink);font-weight:550}
 .client-top input {accent-color:var(--solid);flex:none;cursor:pointer;width:17px;height:17px;margin:0}
-.client-top label .client-status {font-size:12px;color:var(--amber);margin-left:auto;gap:6px}
+.client-top label .client-status {font-size:var(--font-meta);color:var(--amber);margin-left:auto;gap:6px}
 .client-status::before {content:"";height:6px;width:6px;background:currentColor;border-radius:50%}
 .client-top label .client-status.detected {color:var(--green)}
 .client-expand[aria-expanded=true] .ic {transform:rotate(180deg)}
 .client-path {margin:0 15px 10px;padding-top:1px;border-top:1px solid var(--line)}
 #teamEditor .client-location {font:12px/1.6 Consolas,"Microsoft YaHei UI",monospace;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:9px 2px 4px}
 .client-commands {gap:3px}
-.client-commands button {font-size:12px;padding:6px 7px}
-#memberOrder {gap:5px;flex-wrap:wrap;font-size:12px;margin-top:16px}
+.client-commands button {font-size:var(--font-meta);padding:6px 7px}
+#memberOrder {gap:5px;flex-wrap:wrap;font-size:var(--font-meta);margin-top:16px}
 #memberOrder:empty {display:none}
 #memberOrder span {margin-right:3px;color:var(--muted)}
 #memberOrder button {padding:5px 8px;background:var(--wash)}
 #memberOrder button:hover {background:var(--active)}
 #memberOrder button:disabled {opacity:1;color:var(--ink);font-weight:600}
-#teamEditor .member-help,#teamEditor #memberNotice {font-size:12.5px;color:var(--sub);margin:9px 0 0}
+#teamEditor .member-help,#teamEditor #memberNotice {font-size:var(--font-ui);color:var(--sub);margin:9px 0 0}
 #teamEditor .member-help {color:var(--muted)}
 #teamEditor:has(input[name=member]:checked) #memberNotice {color:var(--sub)}
 #teamEditor:not(:has(input[name=member]:checked)) #memberNotice {color:var(--red)}
-.task-advisor {font-size:13px;color:var(--sub);gap:10px;justify-content:center;margin:0 auto 20px}
+.task-advisor {font-size:var(--font-ui);color:var(--sub);gap:10px;justify-content:center;margin:0 auto 20px}
 .task-advisor select {padding:5px 9px;background:var(--wash)}
 #welcome .intro {margin-bottom:14px}
 @media(max-width:1080px) {
@@ -64,10 +64,9 @@
  #monitors:has(.person:nth-of-type(3)) .person {padding-block:4px}
  .client-top label {min-height:46px}
  .task-advisor {margin-bottom:12px}
- #roomStart:has(#kbHome:not([hidden])) .wave {display:none}
 }
 @media(max-width:925px){
- #roomMembers button {font-size:12px;padding-inline:11px}
+ #roomMembers button {font-size:var(--font-meta);padding-inline:11px}
  .roster-pill {gap:10px}
  .roster-pill>span {gap:4px}
 }
@@ -75,5 +74,5 @@
  .with-research.inRoom #context button[data-action=r-settings] span {display:none}
  .with-research.inRoom #context button[data-action=r-settings] b {max-width:none}
  .with-research #room-ops {gap:1px}
- .with-research #roomMembers button {font-size:12px}
+ .with-research #roomMembers button {font-size:var(--font-meta)}
 }

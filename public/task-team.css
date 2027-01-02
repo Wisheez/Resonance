@@ -5,30 +5,30 @@
 }
 #taskTeamControls {justify-content:center;flex-wrap:wrap;gap:11px;margin:0 0 21px;color:var(--sub)}
 #taskTeamControls .task-advisor {margin:0}
-#taskTeamSetup {border-radius:18px;border:1px solid var(--edge);padding:7px 13px;font-size:13px;color:var(--text)}
+#taskTeamSetup {border-radius:var(--radius);border:1px solid var(--edge);padding:7px 13px;font-size:var(--font-ui);color:var(--text)}
 #taskTeamControls .ic {width:15px;height:15px}
 #taskConsultants {
-  display:block;max-width:100%;font-size:12.5px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
+  display:block;max-width:100%;font-size:var(--font-ui);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
   background:var(--wash);color:var(--sub);margin:-10px auto 16px;padding:6px 11px;
 }
 #welcome .road {flex-wrap:wrap;row-gap:8px}
 #modal:has(#taskTeamEditor) {width:min(94vw,624px)}
 #modal:has(#taskConsent) {width:min(94vw,586px)}
 #modal:has(:is(#taskConsent,#taskTeamEditor)) .dialogBody {max-height:min(71vh,calc(92vh - 156px))}
-#taskTeamEditor,#taskConsent {color:var(--sub);font-size:13px;margin-top:12px}
+#taskTeamEditor,#taskConsent {color:var(--sub);font-size:var(--font-ui);margin-top:12px}
 #taskTeamEditor .task-template {gap:5px;margin:0 0 15px;padding-bottom:14px;border-bottom:1px solid var(--line)}
-.task-template button {padding:6px 13px;background:var(--wash);font-size:13px;border-radius:18px}
+.task-template button {padding:6px 13px;background:var(--wash);font-size:var(--font-ui);border-radius:var(--radius)}
 .task-template button[aria-pressed=true],.task-template button[aria-pressed=true]:hover:not(:disabled) {color:var(--on-solid);background:var(--solid)}
-#taskTeamCount {margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+#taskTeamCount {margin-left:auto;font-size:var(--font-meta);color:var(--muted);font-variant-numeric:tabular-nums}
 .task-role-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .task-role-grid label,.task-subheading {display:block;color:var(--text);font-weight:550}
-.task-role-grid select {margin-top:6px;display:block;width:100%;font-size:13px;font-weight:400}
-#taskTeamEditor p,#taskConsent p,.task-retry-hint {font-size:12.5px;line-height:1.62;color:var(--sub);margin-block:9px}
+.task-role-grid select {margin-top:6px;display:block;width:100%;font-size:var(--font-ui);font-weight:400}
+#taskTeamEditor p,#taskConsent p,.task-retry-hint {font-size:var(--font-ui);line-height:1.62;color:var(--sub);margin-block:9px}
 #taskTeamEditor #taskWriterHint {color:var(--muted)}
 .task-subheading {margin:15px 0 8px;gap:9px}
-.task-subheading small,.task-consults small {font-size:12px;color:var(--muted);font-weight:400}
+.task-subheading small,.task-consults small {font-size:var(--font-meta);color:var(--muted);font-weight:400}
 .task-reviewers {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.task-reviewers label,.task-consult-row {cursor:pointer;padding:10px;min-width:0;border:1px solid var(--line);border-radius:11px;gap:7px}
+.task-reviewers label,.task-consult-row {cursor:pointer;padding:10px;min-width:0;border:1px solid var(--line);border-radius:var(--radius-field);gap:7px}
 .task-reviewers label:hover,.task-consult-row:hover {background:var(--hover)}
 .task-reviewers label:has(:checked),.task-consult-row:has(:checked) {background:var(--wash);border-color:var(--edge-focus);color:var(--ink)}
 .task-reviewers label:has(:disabled),.task-consult-row:has(:disabled) {cursor:default;opacity:.55}
@@ -37,26 +37,26 @@
 .task-reviewers input:focus-visible,.task-consult-row input:focus-visible {outline:2px solid var(--focus);outline-offset:2px}
 .task-reviewers .ava,.task-consult-row .ava {width:22px;height:22px}
 #taskTeamEditor details {margin:15px 0 0;border-top:1px solid var(--line);border-radius:0;padding-top:12px}
-.task-consults summary {font-size:13px;font-weight:550;color:var(--text)}
+.task-consults summary {font-size:var(--font-ui);font-weight:550;color:var(--text)}
 .task-consults summary small {margin-left:auto}
 .task-consults[open] summary .ic {transform:rotate(90deg)}
 .task-consult-list {display:grid;grid-template-columns:1fr;gap:6px;max-height:200px;overflow:auto;min-width:0}
 .task-consult-row>span:not(.ava) {min-width:0;overflow-wrap:anywhere}
-.task-consult-row b,.task-consult-row small {display:block;font-size:13px}
+.task-consult-row b,.task-consult-row small {display:block;font-size:var(--font-ui)}
 .task-consult-row b {font-weight:550;color:var(--ink)}
-.task-consult-row small {font-size:12px;color:var(--muted);margin-top:1px}
+.task-consult-row small {font-size:var(--font-meta);color:var(--muted);margin-top:1px}
 #taskConsent .task-consult-row {cursor:text;background:var(--wash)}
 #taskConsent .task-consult-list {max-height:170px}
 #taskConsultGoal {
-  padding:11px 13px;border:1px solid var(--edge);border-radius:10px;
+  padding:11px 13px;border:1px solid var(--edge);border-radius:var(--radius-field);
   color:var(--text);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;
   max-height:170px;overflow:auto;user-select:text
 }
 #taskConsent .r-check {padding:11px 0 0}
 #taskTeamEditor #taskTeamNotice {color:var(--muted);margin:13px 0 0}
 #taskTeamEditor #taskTeamNotice.task-invalid,.task-retry-hint {color:var(--amber)}
-.task-assignment {padding:6px 13px;border:1px solid var(--line);border-radius:11px;margin-top:10px}
-.task-who {justify-content:space-between;padding:8px 0;font-size:13px;align-items:baseline}
+.task-assignment {padding:6px 13px;border:1px solid var(--line);border-radius:var(--radius-field);margin-top:10px}
+.task-who {justify-content:space-between;padding:8px 0;font-size:var(--font-ui);align-items:baseline}
 .task-who+.task-who {border-top:1px solid var(--line)}
 .task-who>span {flex:none;color:var(--muted)}
 .task-who>b {font-weight:550;color:var(--ink);text-align:right;overflow-wrap:anywhere}
@@ -65,9 +65,9 @@
 .invalid-review summary b {color:var(--amber)}
 .invalid-review summary span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .invalid-review[open] summary .ic {transform:rotate(90deg)}
-.invalid-review .body {font-size:14px;color:var(--sub);padding:8px 0 10px;border-top:1px solid var(--line)}
+.invalid-review .body {font-size:var(--font-base);color:var(--sub);padding:8px 0 10px;border-top:1px solid var(--line)}
 .review-invalid .record time {display:none}
-.review-invalid .record small {position:static;clip-path:none;width:auto;height:auto;flex:none;white-space:nowrap;font-size:11px;color:var(--red)}
+.review-invalid .record small {position:static;clip-path:none;width:auto;height:auto;flex:none;white-space:nowrap;font-size:var(--font-meta);color:var(--red)}
 .review-invalid:is(:hover,:focus-within):has(.thread-file) .record small {visibility:hidden}
 body:not(.meeting) #monitors:has(.person:nth-of-type(3)) {max-height:47vh;padding-block:10px 7px}
 body:not(.meeting) #monitors:has(.person:nth-of-type(4)) .person {padding-block:4px;line-height:1.4}
@@ -77,9 +77,8 @@ body:not(.meeting) #monitors .person b {display:block;overflow:hidden;text-overf
 @media(max-height:740px) {
   #taskTeamControls {margin-bottom:13px}
   #taskConsultants {margin:-5px auto 10px}
-  #welcome:has(#taskConsultants:not([hidden])) .wave {display:none}
   body:not(.meeting) #monitors:has(.person:nth-of-type(4)) .person {padding-block:3px;line-height:1.27}
-  body:not(.meeting) #monitors:has(.person:nth-of-type(4)) .person small {font-size:10.5px}
+  body:not(.meeting) #monitors:has(.person:nth-of-type(4)) .person small {font-size:var(--font-meta)}
   #taskTeamEditor .task-template {margin-bottom:10px;padding-bottom:9px}
   #taskTeamEditor details {margin-top:10px;padding-top:8px}
   #taskTeamEditor p,#taskConsent p {margin:7px 0}
@@ -92,7 +91,7 @@ body:not(.meeting) #monitors .person b {display:block;overflow:hidden;text-overf
   #taskTeamEditor .task-consults summary {min-height:26px}
 }
 @media(max-width:940px) {
-  #welcome .road {column-gap:5px;font-size:12px}
+  #welcome .road {column-gap:5px;font-size:var(--font-meta)}
   #welcome .road span {gap:4px}
   .task-reviewers label {padding:9px 8px}
 }

@@ -1,19 +1,18 @@
 /* Project navigation uses the same monochrome mark as the executable. */
 .brand-mark {display:block;flex:none;border-radius:28%;object-fit:contain}
 [data-theme=dark] .brand-mark {box-shadow:0 0 0 1px #ffffff36}
-#rail {width:clamp(250px,20vw,294px)}
 .history-head {justify-content:flex-start;gap:8px;padding:0 2px 5px 10px;margin-top:21px}
-#total {font-size:11px;font-variant-numeric:tabular-nums}
+#total {font-size:var(--font-meta);font-variant-numeric:tabular-nums}
 #addProject {margin-left:auto;width:29px;height:28px;color:var(--sub)}
 #addProject .ic {height:17px;width:17px}
 #history {overflow-x:hidden;padding:0 0 14px;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 .project-group {margin-bottom:6px}
-.project-head,.thread-row {position:relative;border-radius:8px}
+.project-head,.thread-row {position:relative;border-radius:var(--radius)}
 .project-head {min-width:0;display:flex;align-items:center;gap:2px;padding-right:2px;margin-bottom:1px}
 .project-head:hover,.project-head:focus-within {background:var(--hover)}
 .project-toggle {
   min-width:0;flex:1;min-height:35px;justify-content:flex-start;padding:6px 1px 6px 4px;
-  color:var(--sub);gap:6px;font-size:13px;text-align:left;border-radius:7px;
+  color:var(--sub);gap:6px;font-size:var(--font-base);text-align:left;border-radius:var(--radius);
 }
 button.project-toggle:hover:not(:disabled),button.project-toggle:active:not(:disabled) {background:transparent}
 .project-toggle>.ic:first-child {width:11px;height:11px;stroke-width:2;color:var(--muted);transition:transform .15s}
@@ -21,12 +20,12 @@ button.project-toggle:hover:not(:disabled),button.project-toggle:active:not(:dis
 .project-toggle>.ic:nth-child(2) {height:16px;width:16px;margin-right:1px}
 .project-toggle>span {display:block;min-width:0}
 .project-toggle strong,.parent-path {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.project-toggle strong {font-weight:550}
+.project-toggle strong {font-weight:500}
 .project-toggle .ic:last-child {width:12px;height:12px;fill:var(--edge);color:var(--muted)}
 .current-project .project-toggle {color:var(--ink)}
-.parent-path {font-size:11px;color:var(--muted);font-weight:400;direction:rtl;text-align:left}
+.parent-path {font-size:var(--font-meta);color:var(--muted);font-weight:400;direction:rtl;text-align:left}
 .project-actions {display:flex;gap:1px;align-items:center}
-.project-actions .iconButton,.thread-row .thread-file {width:25px;height:25px;border-radius:6px;color:var(--muted)}
+.project-actions .iconButton,.thread-row .thread-file {width:25px;height:25px;border-radius:var(--radius);color:var(--muted)}
 .project-actions .iconButton .ic,.thread-file .ic {width:16px;height:16px;stroke-width:1.8}
 .project-actions .project-more .ic,.thread-file .ic {stroke-width:3}
 .project-actions .iconButton:hover:not(:disabled) {background-color:var(--active)}
@@ -34,11 +33,11 @@ button.project-toggle:hover:not(:disabled),button.project-toggle:active:not(:dis
 .project-rows::before {content:"";position:absolute;left:1px;top:3px;bottom:5px;width:1px;background:var(--edge);opacity:.7}
 .record {
   display:flex;align-items:center;gap:8px;padding:7px 8px;min-height:34px;margin-bottom:1px;
-  border-radius:8px;text-align:left;width:100%;font-size:13px;color:var(--text);
+  border-radius:var(--radius);text-align:left;width:100%;font-size:var(--font-ui);color:var(--sub);
 }
 .record>.ic {width:14px;height:14px;stroke-width:1.65;color:var(--muted)}
 .record strong {font-weight:400;flex:1;min-width:0;white-space:nowrap}
-.record time {font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted);flex:none}
+.record time {font-size:var(--font-meta);white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--muted);flex:none}
 .record small {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .record.chosen,.record.chosen:hover:not(:disabled) {background:var(--active)}
 .record.chosen strong {font-weight:550}
@@ -48,9 +47,9 @@ button.project-toggle:hover:not(:disabled),button.project-toggle:active:not(:dis
 .thread-file {position:absolute;right:4px;top:50%;transform:translateY(-50%);opacity:0}
 .thread-row:is(:hover,:focus-within) .thread-file {opacity:1}
 .thread-row:is(:hover,:focus-within):has(.thread-file) time {visibility:hidden}
-.start-here,.add-folder {color:var(--muted);font-size:12.5px;gap:8px;justify-content:flex-start;width:100%;padding:7px 9px}
+.start-here,.add-folder {color:var(--muted);font-size:var(--font-ui);gap:8px;justify-content:flex-start;width:100%;padding:7px 9px}
 .start-here .ic,.add-folder .ic {width:15px;height:15px}
-.add-folder {border:1px dashed var(--edge-focus);border-radius:9px;justify-content:center;margin:3px 2px 13px;width:calc(100% - 4px);min-height:38px}
+.add-folder {border:1px dashed var(--edge-focus);border-radius:var(--radius-field);justify-content:center;margin:3px 2px 13px;width:calc(100% - 4px);min-height:38px}
 #history button:focus-visible {outline-offset:-2px}
 #modal .pathname {word-break:break-word}
 @media(max-width:1060px){
@@ -58,12 +57,12 @@ button.project-toggle:hover:not(:disabled),button.project-toggle:active:not(:dis
   .project-toggle {gap:5px}
   .project-actions .iconButton {width:23px}
   .record {gap:6px;padding-inline:7px}
-  .record time {font-size:10.5px}
+  .record time {font-size:var(--font-meta)}
 }
 @media(max-width:925px){
-  #rail {width:204px}
+  #rail {width:210px}
   .project-toggle {padding-left:2px}
-  .project-toggle,.record {font-size:12.5px}
+  .project-toggle,.record {font-size:var(--font-ui)}
   .record>.ic {width:13px;height:13px}
   .record time {display:none}
   .project-rows {margin-left:8px;padding-left:8px}

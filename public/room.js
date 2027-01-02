@@ -149,7 +149,7 @@ const Room=(()=>{
    document.body.classList.add('meeting')
    $('thread').hidden=true;$('home').hidden=false
    $('welcome').hidden=true;$('roomStart').hidden=false
-   $('headline').textContent='发起讨论';$('headline').title=''
+   $('headline').textContent='讨论草稿';$('headline').title=''
    $('tools').innerHTML=busy?button('live','返回进行中的讨论或任务','mild','clock'):'<span class="local">'+icon('shield')+'讨论阶段只读</span>'
    Session.restore($('roomGoal'))
    refresh();history();monitors()
@@ -333,7 +333,11 @@ const Room=(()=>{
      !archived&&!me&&!muted&&canRedo(t,e)&&a('redo','重新回答','redo'),
      a('remember','记住','memory')
    ].filter(Boolean).join('')
-   const post='<article class="r-message '+(me?'r-me':'r-ai')+'" id="entry-'+esc(e.id)+'">'+(me?'<span class="ava self">我</span>':ava(e.who))+'<div class="r-post"><div class="r-meta"><b>'+esc(who)+'</b><span>'+esc(title)+'</span><time title="'+esc(date(e.at))+'">'+time(e.at)+'</time>'+tag+'</div><div class="r-bubble body">'+quote+format(e.text)+(e.registry?'<blockquote class="registry">Crossref 登记信息\n'+esc(e.registry)+'</blockquote>':'')+attachments+'</div><div class="r-actions">'+buttons+'</div></div></article>'
+   const byline='<div class="r-byline"><b>'+esc(who)+'</b><span>'+esc(title)+'</span><time title="'+esc(date(e.at))+'">'+time(e.at)+'</time>'+tag+'</div>'
+   const actions='<div class="r-actions" role="group" aria-label="发言操作">'+buttons+'</div>'
+   const post='<article class="r-message '+(me?'r-me':'r-ai')+'" id="entry-'+esc(e.id)+'">'+(me?'<span class="ava self">我</span>':ava(e.who))+
+     '<div class="r-post"><div class="r-meta">'+byline+actions+'</div><div class="r-bubble body">'+quote+format(e.text)+
+     (e.registry?'<blockquote class="registry">Crossref 登记信息\n'+esc(e.registry)+'</blockquote>':'')+attachments+'</div></div></article>'
    return muted?'<details class="old-reply"><summary>'+esc(who)+' · 查看被替换的原回答</summary>'+post+'</details>':post
  }
  function canRedo(t,e){
@@ -404,8 +408,11 @@ const Room=(()=>{
    const targets=team.length===1?[['both','@'+names[team[0]]]]:[['both','@全体'],...team.map(id=>[id,'@'+names[id]])]
    const target=select('rTarget',targets,d.target)
    const attachment=t.standalone?'':'<button class="iconButton" data-action="r-file" aria-label="添加附件" title="添加附件">'+icon('clip')+'</button>'
-   $('dock').innerHTML='<div class="r-sendbox"><div id="quoteBox"></div><div id="chatFiles" class="fileRow"></div>'+
-     '<textarea rows="2" id="roomText" maxlength="4500" aria-label="我的发言" placeholder="说说你的看法，或用 @ 指定发言人…"></textarea>'+
+   const speakers=new Set(t.entries.filter(e=>e.round===t.round&&e.kind==='answer'&&!e.superseded).map(e=>e.who))
+   const scope='<div class="r-scope">'+(speakers.size?'<span>本轮已有 '+speakers.size+' 位成员发言</span>':'')+
+     '<span>'+icon('shield')+'讨论只读</span></div>'
+   $('dock').innerHTML=scope+'<div class="r-sendbox"><div id="quoteBox"></div><div id="chatFiles" class="fileRow"></div>'+
+     '<textarea rows="2" id="roomText" maxlength="4500" aria-label="我的发言" placeholder="写下你的意见，或用 @ 指定发言人…"></textarea>'+
      '<div class="r-foot">'+attachment+'<label class="selectWrap">'+target+icon('down')+'</label>'+
      '<div class="r-tools">'+sub('summary','阶段总结','approve')+sub('verify','文献核实','search')+'</div>'+
      '<span class="spacer"></span>'+rb('continue','继续一轮','subtle','next')+

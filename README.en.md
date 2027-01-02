@@ -2,9 +2,9 @@
 
 Chair a discussion with one to six participants on Windows. Mix Codex, Claude Code and Antigravity with custom APIs and local models. Assign independent tasks to two or three local CLI clients in parallel, then choose which changes to apply to your project. The interface is in Simplified Chinese.
 
-[Download for Windows x64](https://github.com/Wisheez/Resonance/releases/latest) · [4.5.0 release notes](docs/releases/4.5.0.md) · [中文](README.md) · [Development](CONTRIBUTING.md) · [MIT](LICENSE)
+[Download for Windows x64](https://github.com/Wisheez/Resonance/releases/latest) · [4.6.0 release notes](docs/releases/4.6.0.md) · [中文](README.md) · [Development](CONTRIBUTING.md) · [MIT](LICENSE)
 
-![Role and permission settings with synthetic data](docs/permissions.png)
+![Three independent answers in the 4.6 discussion view, with synthetic data](docs/workbench.png)
 
 ## First launch
 
@@ -15,12 +15,18 @@ Chair a discussion with one to six participants on Windows. Mix Codex, Claude Co
 
 Only confirmed and enabled memories in the same project directory are selected for future discussions. Pinned notes take precedence. Notes are selected whole within a 3,900-character budget. Earlier turns may be excerpted. **上下文** shows which material was included in requests built by the app. This is not evidence that a model understood every attachment.
 
-## Parallel tasks in 4.5
+## Desktop workspace in 4.6
+
+Open **发起讨论** to choose the project, participants and discussion mode. Hover over an answer or move focus into it with Tab to see its actions. On touch screens the buttons stay visible. **已检测** indicates that Resonance found the local client. Sign-in and quota are separate.
+
+For a regular task, use **新建任务 → 生成方案**. Check the project, roles and memory settings before you submit. You still approve execution in a working copy and confirm selected changes separately.
+
+## Parallel tasks
 
 Choose **新建任务** (New task), select the project folder, then choose **并行任务** (Parallel task). Assign independent outputs, such as `reports/ids.md` for sample identifiers and `reports/missing.md` for missing values. Each worker starts with a separate copy of the project. Run dependent steps in separate batches. For a single executor, use [standard task assignments](#standard-task-assignments).
 
 1. **Assign.** Choose two or three distinct local CLI clients from Codex, Claude Code and Antigravity. Give each worker one assignment and select another client to review it. **手动拆分** creates a draft without a model call. **AI 建议分工 → 请求只读建议** calls the planner once for an editable, read-only suggestion. Execution still requires approval. Parallel tasks do not call API consultants. Only share project memory suitable for all participants.
-2. **Run.** Choose **核对并批准 → 批准副本执行**. Each worker gets its own copy and consumes its own quota. The board shows progress, public answers and file counts. **暂停** interrupts that call while others can continue. **重试** restarts just that assignment from a fresh copy after approval. **跳过** excludes unfinished work. Restarting the app never resumes work automatically.
+2. **Run.** Choose **核对并批准 → 批准副本执行**. Each worker gets its own copy and consumes its own quota. The board shows progress, public answers and file counts. **停止此项** interrupts that call while others can continue. **重试** restarts just that assignment from a fresh copy after approval. **跳过** excludes unfinished work. Restarting the app never resumes work automatically.
 3. **Combine.** Choose **汇总结果** to combine results. Identical edits to the same path merge. For competing edits or edits versus deletion, choose **处理冲突** to compare versions and select one or skip the file. A file and its descendant path cannot coexist. Choose **生成预览 → 查看变更**, check the files you want, then select **应用已选 → 确认应用**. The backup and batch undo rules below apply. Each copy has its own limits. Combined proposals allow at most 100 paths and 32 MiB of previous and proposed bytes in total.
 4. **Cross-review.** Review manifests list only applied files for reviewers who did not author them. Check any output without an independent reviewer yourself. If only text results remain, check the recipients before choosing **开始文字验收**. If every file was skipped and there are no text results, confirming task closure makes no further model calls. Reviewers may still have access to the same original project.
 
@@ -69,7 +75,7 @@ Choose **新建任务 → 自定义分工** (New task → Customize roles). Use 
 2. **Authorize a single attempt.** Planning, the executor's response to the plan and review are read-only stages. Verify the folder, executor and scope before choosing **批准副本执行**. Codex can edit files and run commands in the temporary copy. Claude Code and Antigravity are limited to file edits. Check separately anything requiring a command. Check and approve the files to apply separately. A retry of execution or a new revision requires fresh approval.
 3. **Check each review.** Reviewers run in sequence. Each receives the task context without the other review or its evidence warnings from this round. They share the same project and may see earlier rounds. Retrying an interrupted review resumes at the unfinished reviewer without another execution. You decide whether to accept the result.
 
-Choose a trusted local project folder and back it up. Avoid a drive root or home directory. Clients enforce tool and path restrictions. A violation may be reported after an operation has started. A working copy does not provide operating-system isolation. Client versions, policies and file types can still affect behavior. See [Security](SECURITY.md) and the [4.5.0 release page](https://github.com/Wisheez/Resonance/releases/tag/v4.5.0).
+Choose a trusted local project folder and back it up. Avoid a drive root or home directory. Clients enforce tool and path restrictions. A violation may be reported after an operation has started. A working copy does not provide operating-system isolation. Client versions, policies and file types can still affect behavior. See [Security](SECURITY.md) and the [4.6.0 release page](https://github.com/Wisheez/Resonance/releases/tag/v4.6.0).
 
 ## Review consistency
 

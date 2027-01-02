@@ -3,7 +3,7 @@
 // projects and candidate bytes. This view only submits explicit decisions.
 const Parallel=(()=>{
   const cli=['agy','codex','claude']
-  const status={queued:'待执行',running:'执行中',done:'已完成',failed:'未完成',stopped:'已暂停',skipped:'已跳过'}
+  const status={queued:'待执行',running:'执行中',done:'已完成',failed:'未完成',stopped:'已停止',skipped:'已跳过'}
   const kinds={create:'新增',edit:'修改',delete:'删除'}
   const label=id=>cli.includes(id)?names[id]:'未知成员'
   const pending=j=>['failed','stopped'].includes(j.status)
@@ -46,9 +46,9 @@ const Parallel=(()=>{
       const reviewer=original?.reviewer||others.find(other=>selected.includes(other))||others[0]
       return '<div class="parallel-assignment" data-worker="'+id+'"><label class="parallel-worker">'+
         '<input type="checkbox" name="parallelMember" value="'+id+'" '+(selected.includes(id)?'checked':'')+'>'+ava(id)+esc(label(id))+'</label>'+
-        '<label class="parallel-reviewer">验收者<select data-p-review="'+id+'" aria-label="'+esc(label(id))+' 的验收者">'+options(others,reviewer)+'</select></label>'+
         '<textarea data-p-text="'+id+'" aria-label="'+esc(label(id))+' 的子任务" rows="2" maxlength="2400" '+
-        'placeholder="填写具体任务、预期文件与验收标准">'+esc(original?.text||'')+'</textarea></div>'
+        'placeholder="填写具体任务、预期文件与验收标准">'+esc(original?.text||'')+'</textarea>'+
+        '<label class="parallel-reviewer"><select data-p-review="'+id+'" aria-label="'+esc(label(id))+' 的验收者">'+options(others,reviewer)+'</select></label></div>'
     }).join('')
     const body='<div id="parallelForm">'+heading({cwd})+
       (t?'<p class="parallel-goal">'+esc(t.goal)+'</p>':
@@ -56,7 +56,8 @@ const Parallel=(()=>{
       '<div class="parallel-switch"><button type="button" data-p-mode="manual">手动拆分</button>'+
       '<button type="button" data-p-mode="auto">AI 建议分工</button>'+
       '<label id="parallelPlannerRow">规划者<select id="parallelPlanner">'+options(cli,planner)+'</select></label></div>')+
-      '<div class="parallel-title">分配子任务 <span id="parallelCount"></span></div>'+rows+
+      '<div class="parallel-title">分配子任务 <span id="parallelCount"></span></div>'+
+      '<div class="parallel-columns" aria-hidden="true"><span>执行者</span><span id="parallelTextLabel">子任务与预期成果</span><span>独立验收者</span></div>'+rows+
       (!t?'<label class="r-check parallel-share"><input type="checkbox" id="parallelMemory">向参与成员提供本项目已启用的共享记忆</label>':t.parallel.useMemory?'<p class="parallel-note">本次启用了项目共享记忆。</p>':'')+
       '<p class="parallel-note" id="parallelInfo"></p><p role="status" id="parallelIssue"></p></div>'
     modal(t?'确认并行分工':'新建并行任务',body,()=>{
@@ -88,6 +89,7 @@ const Parallel=(()=>{
     function refresh(){
       if(!t){
         for(const b of root.querySelectorAll('[data-p-mode]'))b.setAttribute('aria-pressed',String(auto===(b.dataset.pMode==='auto')))
+        $('parallelTextLabel').textContent=auto?'确认建议后可编辑子任务':'子任务与预期成果'
         $('parallelPlannerRow').hidden=!auto
         accept().textContent=auto?'请求只读建议':'创建分工草案'
       }
@@ -139,7 +141,7 @@ const Parallel=(()=>{
     const cards=jobs.map(j=>{
       const id=j.agent,phase=Object.hasOwn(status,j.status)?j.status:'queued'
       const text=phase==='running'?j.progress:pending(j)?j.error:''
-      const actions=phase==='running'&&t.state==='parallelRun'?action('stop','暂停','subtle',id):
+      const actions=phase==='running'&&t.state==='parallelRun'?action('stop','停止此项','subtle',id):
         t.state==='parallelResults'&&!plan.invalid&&pending(j)?action('retry','重试','mild',id)+action('skip','跳过','subtle',id):''
       return '<div class="parallel-job" data-p-job="'+esc(id)+'" data-p-state="'+phase+'">'+
         '<div class="parallel-line"><b>'+ava(id)+esc(label(id))+'</b><span class="parallel-phase">'+esc(status[phase])+'</span>'+
@@ -185,12 +187,12 @@ const Parallel=(()=>{
     const j=id?t.parallel.jobs.find(job=>job.agent===id):null
     if(key==='stop'){
       if(!['splitting','parallelRun'].includes(t.state)||id&&j?.status!=='running')return stale()
-      const title=id?'暂停 '+label(id)+' 的子任务？':t.state==='splitting'?'停止规划？':'停止全部子任务？'
+      const title=id?'停止 '+label(id)+' 的子任务？':t.state==='splitting'?'停止规划？':'停止全部子任务？'
       modal(title,'<p>'+(id?'其他成员继续执行。':'已完成的答复将保留。')+'停止会中断当前调用。重试将从头开始，不会自动写回项目。</p>',()=>{
         const current=task
         if(current?.id!==t.id||current.state!==t.state||id&&!current.parallel.jobs.some(job=>job.agent===id&&job.status==='running'))return stale()
         post('stop',current,id?{agent:id}:{})
-      },id?'确认暂停':'确认停止')
+      },'确认停止')
       return
     }
     if(busy||offline)return toast('请先等当前操作结束。')
